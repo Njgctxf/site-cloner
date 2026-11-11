@@ -126,12 +126,12 @@ def interact(page, long=False, calm=0.8):
         while time.time() < end and time.time() - last[0] < calm:
             page.wait_for_timeout(150)
     try:
-        # Was 20000/8000 ms → now 5000/2500 ms
-        idle(5000 if long else 2500)
+        # Quiet-window caps: idle() already exits as soon as requests stop, so these are only the worst case
+        idle(3000 if long else 1800)
         for _ in range(2):  # preloader then intro screen
             if page.evaluate(ENTER_JS):
-                page.wait_for_timeout(1000)
-                idle(3000 if long else 1500)
+                page.wait_for_timeout(700)
+                idle(2000 if long else 1100)
         for x, y in [(200, 200), (1200, 250), (720, 450)]:
             page.mouse.move(x, y, steps=4)
         page.mouse.move(720, 450)
@@ -158,8 +158,8 @@ def interact(page, long=False, calm=0.8):
             page.wait_for_timeout(30)
         page.evaluate("() => document.querySelectorAll('video,audio').forEach(m => { m.preload='auto'; try{m.load(); m.play().catch(()=>{});}catch(e){} })")
         # Was 2500/1200 ms → now 600/300 ms
-        page.wait_for_timeout(600 if long else 300)
-        idle(3000 if long else 1200)
+        page.wait_for_timeout(400 if long else 200)
+        idle(2000 if long else 900)
     except Exception:
         pass
     try:
@@ -308,6 +308,8 @@ class Cloner:
         self.fresh = set()
         self._lock = threading.Lock()
         self._hangs, self._hang_lock = {}, threading.Lock()  # host -> consecutive timeouts (see _guess_get)
+        self._deep_scanned = set()   # files already searched for hidden asset URLs (never re-scan a file)
+        self._deep_tried = set()     # guessed URLs already requested (never ask for the same guess twice)
         self.total_bytes = 0
         self.session = requests.Session(impersonate="chrome124")
         self.session.headers.update({"Referer": self.start_url})
@@ -611,13 +613,17 @@ class Cloner:
         deadline = time.time() + self.DEEP_SCAN_SECONDS
         # code first: every module that is fetched can reveal more modules/assets, so keep going until nothing new
         # shows up (a fixed 2 passes x 500 candidates silently dropped lazily imported page chunks on big sites)
-        for _ in range(8):
+        for pass_no in range(8):
             if time.time() > deadline:
                 break
             cands = {}
+            newly_scanned = []
             for url, rel in list(self.captured.items()):
+                if rel in self._deep_scanned:  # a pass only searches files that arrived since the previous one
+                    continue
                 if os.path.splitext(rel)[1].lower() not in (".js", ".mjs", ".css", ".json", ".html"):
                     continue
+                newly_scanned.append(rel)
                 try:
                     text = (self.dest / rel).read_text(encoding="utf-8", errors="ignore")
                 except Exception:
@@ -639,30 +645,39 @@ class Cloner:
                         if raw.startswith("static/"):
                             options.append(urllib.parse.urljoin(origin_root, "_next/" + raw))
                     cands.setdefault(options[0], options)
-            todo = [(k, o) for k, o in cands.items() if not any(x in self.captured for x in o)]
+            self._deep_scanned.update(newly_scanned)
+            # every guess is made once: a URL that failed is not asked again pass after pass
+            todo = [(k, o) for k, o in cands.items()
+                    if k not in self._deep_tried and not any(x in self.captured for x in o)]
             if not todo:
                 break
             todo.sort(key=lambda kv: 0 if os.path.splitext(urllib.parse.urlparse(kv[0]).path)[1].lower() in (".mjs", ".js", ".json", ".css") else 1)
             todo = todo[:800]
+            for k, _opts in todo:
+                self._deep_tried.add(k)
+            hits = [0]
 
             def fetch(item):
                 for u in item[1]:
-                    host = urllib.parse.urlparse(u).netloc
                     if u in self.captured:
                         return False
                     if time.time() > deadline:
                         continue
-                    r = self._guess_get(u)
+                    r = self._guess_get(u, timeout=self.GUESS_TIMEOUT)
                     if r is None:
                         continue
                     ct = r.headers.get("content-type", "")
                     if r.status_code == 200 and "text/html" not in ct and r.content:
                         self.save(u, ct, r.content)
+                        hits[0] += 1
                         return True
                 return False
             with ThreadPoolExecutor(16) as ex:
-                if not any(ex.map(fetch, todo)):
-                    break
+                list(ex.map(fetch, todo))
+            # a pass that finds almost nothing means this site hides no more static assets: stop instead of
+            # spending the remaining budget on guesses
+            if hits[0] < max(1, len(todo) // 50):
+                break
 
     # ---------- making the clone self-contained ----------
     def rewrite(self):
@@ -996,7 +1011,7 @@ class Cloner:
 
             def get(url):
                 video = urllib.parse.urlparse(url).path.lower().endswith((".mp4", ".webm"))
-                r = self._guess_get(url, timeout=180 if video else 30)
+                r = self._guess_get(url, timeout=180 if video else self.ASSET_TIMEOUT)
                 if r is not None:
                     ctype = r.headers.get("content-type", "")
                     if r.status_code == 200 and r.content and "text/html" not in ctype:
@@ -1004,7 +1019,7 @@ class Cloner:
                 return url, None, None
 
             new = 0
-            with ThreadPoolExecutor(6) as ex:
+            with ThreadPoolExecutor(self.ASSET_WORKERS) as ex:
                 for url, ctype, body in ex.map(get, want):
                     if body:
                         self.save(url, ctype, body)
@@ -1141,6 +1156,11 @@ class Cloner:
             self._rel_key = {v["f"]: k for k, v in self.map.items() if "f" in v}
         return self._rel_key.get(rel, "")
 
+    # Guessed URLs are only guesses: a bot-protected host holds them open until the timeout, and the hang
+    # breaker below already gives up on such a host. A short timeout keeps 800 guesses cheap.
+    GUESS_TIMEOUT = 8           # seconds per guessed URL (the session default was 20)
+    ASSET_TIMEOUT = 12          # seconds per asset referenced by an already-saved page (was 30)
+    ASSET_WORKERS = 24          # parallel direct downloads for missing assets (was 6)
     # Global time budget for a full clone (seconds)
     MAX_RUN_SECONDS = 7 * 60
     # deep_scan: time budget, and consecutive timeouts after which a host stops being asked for guessed URLs
@@ -1206,9 +1226,11 @@ class Cloner:
             self._rel_key = {v["f"]: k for k, v in self.map.items() if "f" in v}
             self.rewrite()
 
-            # Skip heal if running low on time
+            # Skip heal if running low on time, and for trivial clones (one page, a couple of files):
+            # opening a browser to look for missing files on a 2-file site only costs seconds.
             remaining = self.MAX_RUN_SECONDS - (time.time() - start)
-            if remaining > 40:
+            trivial = len(self.pages) <= 1 and len(self.captured) <= 3
+            if remaining > 40 and not trivial:
                 _phase[0] = 5
                 self.heal()
 
