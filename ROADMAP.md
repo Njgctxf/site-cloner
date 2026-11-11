@@ -95,6 +95,20 @@ exécution ; la surveillance sert de preuve, pas de garde-fou.
       badge d'intégrité de la chaîne, flux des refus
 - [ ] Export append-only du journal hors de la machine (S3 WORM ou équivalent)
 
+## Réponse à incident (IR) — confine l'hémorragie
+
+- [x] Détecteurs : intégrité du code source (empreinte de référence), pic d'authentification,
+      pic de commandes/paiements, pic de blocages WAF
+- [x] Incidents : ouverture depuis les signaux, statut `open`/`contained`/`resolved`, timeline chaînée
+      (toute altération est détectée par `verify_timeline()`)
+- [x] Confinement : verrouillage du site (503 aux visiteurs, admin conservé), blocage d'IP,
+      collecte de preuves — chaque action inscrite dans la timeline
+- [x] Preuves : exports JSON hachés + manifest chaîné (`verify_evidence()` nomme le fichier modifié)
+- [x] Levée du verrouillage et résolution d'incident
+- [ ] Panneau admin IR : scan, liste des incidents, bouton de verrouillage d'urgence, badge d'intégrité
+- [ ] Détection d'anomalies Stripe (remboursements en rafale, changement de compte de versement)
+- [ ] Procédure de récupération documentée : restauration depuis sauvegarde, mesure RTO/RPO
+
 ## V3 — en dernier
 - [ ] **Éditeur visuel / de code** (édition dans l'aperçu, export) — repoussé volontairement en V3
 - [ ] Export vers React / Next.js

@@ -584,6 +584,7 @@
                 {% if is_admin %}
                 <a href="#" id="openShieldBtn" class="topbar-pill"><i class="fa-solid fa-shield-halved"></i> WAF <span id="shieldTierPill" class="pill-tag">NORMAL</span></a>
                 <a href="#" id="openScannersBtn" class="topbar-pill"><i class="fa-solid fa-radar"></i> Scanners <span id="scannersStatusPill" class="pill-tag">5</span></a>
+                <a href="#" id="openRiskPrioritizationBtn" class="topbar-pill"><i class="fa-solid fa-ranking-star"></i> Risques <span id="riskP1Pill" class="pill-tag">P1</span></a>
                 <a href="#" id="openPentagiBtn" class="topbar-pill"><i class="fa-solid fa-microchip"></i> PentAGI <span id="pentagiStatusPill" class="pill-tag">SANDBOX</span></a>
                 <a href="#" id="openKaliBtn" class="topbar-pill"><i class="fa-brands fa-linux"></i> Kali <span id="kaliStatusPill" class="pill-tag">MCP</span></a>
                 {% endif %}
@@ -1439,6 +1440,158 @@
 
     openBtn.addEventListener('click', function (e) { e.preventDefault(); modal.classList.add('active'); load(); });
     window.closeSelfAudit = function () { modal.classList.remove('active'); };
+})();
+</script>
+
+{% if is_admin %}
+<!-- Modal Phase 1 : Tableau de Bord de Priorisation des Risques (CVSS + EPSS + CISA KEV + Exposition) -->
+<div class="modal-overlay" id="riskPrioritizationModal">
+    <div class="modal-card" style="width: 960px; max-width: 96vw; max-height: 90vh; display: flex; flex-direction: column;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; border-bottom: 1px solid var(--line); padding-bottom: 10px;">
+            <div>
+                <h3 style="margin: 0; font-size: 1.08rem; color: var(--text);">
+                    <i class="fa-solid fa-ranking-star" style="color: var(--accent);"></i>
+                    Moteur de Priorisation des Risques (Phase 1)
+                </h3>
+                <small style="color: var(--muted); font-size: 0.74rem;">
+                    CVSS + FIRST EPSS + CISA KEV + Exposition Actif + Exploit Documentaire = Score Explicable
+                </small>
+            </div>
+            <button type="button" onclick="closeRiskPrioritizationModal()" style="background: none; border: none; color: #94a3b8; font-size: 1.2rem; cursor: pointer;">&times;</button>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 12px;" id="riskKpiBar">
+            <div style="border: 1px solid var(--line); border-radius: 8px; padding: 8px; text-align: center;">
+                <div style="font-size: 0.68rem; color: var(--muted);">P1 Immédiat</div>
+                <div id="kpiP1" style="font-size: 1.15rem; font-weight: 700; color: #ef4444;">0</div>
+            </div>
+            <div style="border: 1px solid var(--line); border-radius: 8px; padding: 8px; text-align: center;">
+                <div style="font-size: 0.68rem; color: var(--muted);">P2 Élevé</div>
+                <div id="kpiP2" style="font-size: 1.15rem; font-weight: 700; color: #f59e0b;">0</div>
+            </div>
+            <div style="border: 1px solid var(--line); border-radius: 8px; padding: 8px; text-align: center;">
+                <div style="font-size: 0.68rem; color: var(--muted);">CISA KEV Ouverts</div>
+                <div id="kpiKev" style="font-size: 1.15rem; font-weight: 700; color: #38bdf8;">0</div>
+            </div>
+            <div style="border: 1px solid var(--line); border-radius: 8px; padding: 8px; text-align: center;">
+                <div style="font-size: 0.68rem; color: var(--muted);">CVE Cataloguées</div>
+                <div id="kpiCves" style="font-size: 1.15rem; font-weight: 700; color: var(--text);">0</div>
+            </div>
+            <div style="border: 1px solid var(--line); border-radius: 8px; padding: 8px; text-align: center;">
+                <div style="font-size: 0.68rem; color: var(--muted);">Score Moyen</div>
+                <div id="kpiAvg" style="font-size: 1.15rem; font-weight: 700; color: #10b981;">0</div>
+            </div>
+        </div>
+
+        <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px;">
+            <input type="text" id="riskCveImportInput" class="form-input" placeholder="Importer CVE NVD (ex: CVE-2021-44228, CVE-2024-3094)" style="flex: 1; min-width: 240px; font-size: 0.78rem; padding: 6px 10px;">
+            <button type="button" class="prompt-pill" onclick="riskImportCves()">Importer NVD</button>
+            <button type="button" class="prompt-pill" onclick="riskSyncEpss()">Sync EPSS</button>
+            <button type="button" class="prompt-pill" onclick="riskSyncKev()">Sync CISA KEV</button>
+            <button type="button" class="prompt-pill" onclick="riskRunCorrelation()">Corréler Actifs</button>
+        </div>
+        <div id="riskActionMsg" style="font-size: 0.76rem; color: var(--muted); margin-bottom: 8px;"></div>
+
+        <div id="riskPrioritizedList" style="flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; max-height: 46vh;">
+            <div style="color: var(--muted); text-align: center; padding: 18px;">Chargement du tableau des risques…</div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<script>
+(function () {
+    var openBtn = document.getElementById('openRiskPrioritizationBtn');
+    var modal = document.getElementById('riskPrioritizationModal');
+    if (!openBtn || !modal) return;
+    var listEl = document.getElementById('riskPrioritizedList');
+    var msgEl = document.getElementById('riskActionMsg');
+
+    function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+
+    function renderDashboard(data) {
+        var sum = data.summary || {};
+        var byTier = sum.by_tier || {};
+        document.getElementById('kpiP1').textContent = byTier.P1_IMMEDIATE || 0;
+        document.getElementById('kpiP2').textContent = byTier.P2_HIGH || 0;
+        document.getElementById('kpiKev').textContent = sum.kev_open_risks || 0;
+        document.getElementById('kpiCves').textContent = sum.cves_in_catalog || 0;
+        document.getElementById('kpiAvg').textContent = sum.average_open_priority_score || 0;
+        var pill = document.getElementById('riskP1Pill');
+        if (pill) pill.textContent = 'P1:' + (byTier.P1_IMMEDIATE || 0);
+
+        var risks = data.risks || [];
+        if (!risks.length) {
+            listEl.innerHTML = '<div style="color:var(--muted); text-align:center; padding:18px;">Aucun risque priorisé pour le moment. Importez des CVE puis cliquez sur Corréler Actifs.</div>';
+            return;
+        }
+        var tierColor = { P1_IMMEDIATE: '#ef4444', P2_HIGH: '#f59e0b', P3_MEDIUM: '#38bdf8', P4_LOW: '#94a3b8' };
+        listEl.innerHTML = risks.map(function (r) {
+            var col = tierColor[r.priority_tier] || '#94a3b8';
+            var comps = ((r.breakdown || {}).components || []).map(function (c) {
+                return '<span style="background:rgba(255,255,255,0.04);padding:2px 6px;border-radius:4px;font-size:0.68rem;">' + esc(c.factor) + ': +' + esc(c.points) + '</span>';
+            }).join(' ');
+            return '<div style="border:1px solid var(--line); border-left:3px solid ' + col + '; border-radius:8px; padding:10px 12px; background:rgba(255,255,255,0.02);">' +
+                '<div style="display:flex; justify-content:space-between; gap:8px; align-items:center;">' +
+                '<strong style="color:var(--text); font-size:0.86rem;">' + esc(r.cve_id) + ' &bull; ' + esc(r.asset_name || r.asset_target) + '</strong>' +
+                '<span style="color:' + col + '; font-weight:700; font-size:0.78rem;">' + esc(r.priority_score) + '/100 (' + esc(r.priority_tier) + ' &bull; SLA ' + esc(r.sla_days) + 'j)</span></div>' +
+                '<div style="color:var(--muted); font-size:0.74rem; margin-top:4px;">Exposition: <b>' + esc(r.exposure_level) + '</b> | CVSS: <b>' + esc(r.cvss_score != null ? r.cvss_score : 'N/A') + '</b> | EPSS: <b>' + esc(r.epss_score != null ? (r.epss_score * 100).toFixed(2) + '%' : 'N/A') + '</b> | KEV: <b>' + (r.is_kev ? 'OUI' : 'Non') + '</b></div>' +
+                '<div style="color:var(--muted); font-size:0.74rem; margin-top:3px;">' + esc(r.correlation_reason) + '</div>' +
+                '<div style="display:flex; flex-wrap:wrap; gap:4px; margin-top:6px;">' + comps + '</div>' +
+                '</div>';
+        }).join('');
+    }
+
+    function loadDashboard() {
+        fetch('/__sc/security/api/sentinel/prioritization/dashboard')
+            .then(function (r) { return r.json(); })
+            .then(renderDashboard)
+            .catch(function () { listEl.innerHTML = '<div style="color:#ef4444;">Erreur de chargement.</div>'; });
+    }
+
+    window.riskImportCves = function () {
+        var raw = document.getElementById('riskCveImportInput').value || '';
+        var ids = raw.split(/[\s,;]+/).map(function (x) { return x.trim(); }).filter(Boolean);
+        if (!ids.length) { msgEl.textContent = 'Saisissez au moins un CVE-ID.'; return; }
+        msgEl.textContent = 'Importation NVD en cours…';
+        fetch('/__sc/security/api/sentinel/prioritization/cves/import', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ cve_ids: ids })
+        }).then(function (r) { return r.json(); }).then(function (res) {
+            msgEl.textContent = (res.imported_count || 0) + ' CVE importée(s).';
+            loadDashboard();
+        }).catch(function () { msgEl.textContent = 'Erreur import NVD.'; });
+    };
+    window.riskSyncEpss = function () {
+        msgEl.textContent = 'Synchronisation FIRST EPSS…';
+        fetch('/__sc/security/api/sentinel/prioritization/epss/sync', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+            .then(function (r) { return r.json(); }).then(function (res) {
+                msgEl.textContent = 'EPSS mis à jour pour ' + (res.updated_count || 0) + ' CVE.';
+                loadDashboard();
+            });
+    };
+    window.riskSyncKev = function () {
+        msgEl.textContent = 'Synchronisation CISA KEV…';
+        fetch('/__sc/security/api/sentinel/prioritization/kev/sync', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+            .then(function (r) { return r.json(); }).then(function (res) {
+                msgEl.textContent = 'CISA KEV synchronisé (' + (res.synced_count || 0) + ' entrées).';
+                loadDashboard();
+            });
+    };
+    window.riskRunCorrelation = function () {
+        msgEl.textContent = 'Corrélation avec l\'inventaire…';
+        fetch('/__sc/security/api/sentinel/prioritization/correlate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+            .then(function (r) { return r.json(); }).then(function (res) {
+                msgEl.textContent = (res.risks_count || 0) + ' risque(s) calculé(s) sur ' + (res.assets_evaluated || 0) + ' actif(s).';
+                loadDashboard();
+            });
+    };
+    openBtn.addEventListener('click', function (e) { e.preventDefault(); modal.classList.add('active'); loadDashboard(); });
+    window.closeRiskPrioritizationModal = function () { modal.classList.remove('active'); };
 })();
 </script>
 

@@ -73,6 +73,29 @@ from .pentagi_engine import (
     PENTAGI_CAPABILITIES,
     init_pentagi_tables,
 )
+from .prioritization import (
+    init_prioritization_tables,
+    fetch_and_import_nvd_cves,
+    import_cves_from_payload,
+    sync_epss_scores,
+    sync_cisa_kev_catalog,
+    list_cve_catalog,
+    get_cve_record,
+    list_kev_entries,
+    classify_asset_exposure,
+    calculate_explainable_priority,
+    run_prioritization_correlation,
+    get_risk_dashboard,
+    update_risk_status,
+)
+from .attack_graph import (
+    init_attack_graph_tables,
+    register_asset_relation,
+    list_asset_relations,
+    list_predefined_scenarios,
+    build_theoretical_attack_graph,
+    VALID_RELATION_TYPES,
+)
 
 __all__ = [
     "AgentMessage",
@@ -139,4 +162,23 @@ __all__ = [
     "PentAGIIntegrationEngine",
     "PENTAGI_CAPABILITIES",
     "init_pentagi_tables",
+    "init_prioritization_tables",
+    "fetch_and_import_nvd_cves",
+    "import_cves_from_payload",
+    "sync_epss_scores",
+    "sync_cisa_kev_catalog",
+    "list_cve_catalog",
+    "get_cve_record",
+    "list_kev_entries",
+    "classify_asset_exposure",
+    "calculate_explainable_priority",
+    "run_prioritization_correlation",
+    "get_risk_dashboard",
+    "update_risk_status",
+    "init_attack_graph_tables",
+    "register_asset_relation",
+    "list_asset_relations",
+    "list_predefined_scenarios",
+    "build_theoretical_attack_graph",
+    "VALID_RELATION_TYPES",
 ]

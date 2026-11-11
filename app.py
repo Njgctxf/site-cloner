@@ -80,7 +80,28 @@ def require_auth():
         return Response("Authentification requise", 401, {"WWW-Authenticate": 'Basic realm="SiteCloner"'})
     return None
 
-# Persistent tracking. Jobs live in SQLite (see jobstore.py) so a restart does not lose them and
+@app.before_request
+def incident_lockdown():
+    """During a declared security incident the site serves a maintenance page to visitors.
+
+    The admin keeps access (to investigate, contain and release); everything else, including the
+    public shop and the cloner, is closed. The lockdown flag lives in the incident store, and every
+    change of state is written to the tamper-evident incident timeline.
+    """
+    try:
+        from security.sentinel.incident_response import is_locked_down
+        if not is_locked_down():
+            return None
+    except Exception:
+        return None
+    if session.get("admin") or request.path.startswith(("/admin", "/__sc/security", "/__sc/static")):
+        return None
+    return Response("Site temporairement en maintenance pour raison de sécurité.",
+                    503, {"Retry-After": "300", "Content-Type": "text/plain; charset=utf-8"})
+
+
+# In-memory tracking. Jobs live in SQLite (see jobstore.py) so a restart does not lose them and
+
 # every worker of a multi-process deployment reads the same view. Preview servers stay in-process:
 # a listening socket cannot be shared between processes, so active_servers is local to the worker
 # that started it (see docs: run one web process while previews rely on KEEP-alive local servers).

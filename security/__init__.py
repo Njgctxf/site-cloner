@@ -858,6 +858,25 @@ from .plans import (
 from .sentinel.pentagi_engine import (
     init_pentagi_tables, pentagi_engine, PENTAGI_CAPABILITIES
 )
+from .sentinel.prioritization import (
+    init_prioritization_tables,
+    fetch_and_import_nvd_cves,
+    import_cves_from_payload,
+    sync_epss_scores,
+    sync_cisa_kev_catalog,
+    list_cve_catalog,
+    list_kev_entries,
+    run_prioritization_correlation,
+    get_risk_dashboard,
+    update_risk_status,
+)
+from .sentinel.attack_graph import (
+    init_attack_graph_tables,
+    register_asset_relation,
+    list_asset_relations,
+    list_predefined_scenarios,
+    build_theoretical_attack_graph,
+)
 from .sentinel.realtime import (
     init_realtime_tables, provision_agent_key, revoke_agent_key,
     resolve_agent_key, list_agent_keys, ingest_request_event,
@@ -2114,6 +2133,102 @@ def sentinel_mandates_journal():
     return jsonify({"entries": journal(limit), "integrity": verify_journal()})
 
 
+@bp.route("/api/sentinel/ir/status", methods=["GET"])
+@admin_owner_required
+def sentinel_ir_status():
+    from .sentinel import incident_response as ir
+    return jsonify(ir.status())
+
+
+@bp.route("/api/sentinel/ir/scan", methods=["POST"])
+@admin_owner_required
+def sentinel_ir_scan():
+    from .sentinel import incident_response as ir
+    data = request.get_json(silent=True) or {}
+    try:
+        window = int(data.get("window_minutes") or 60)
+    except (TypeError, ValueError):
+        window = 60
+    result = ir.scan(window)
+    incident = None
+    if result["signals"]:
+        incident = ir.open_incident(result["signals"], actor="admin (session)")
+    return jsonify({**result, "incident": incident})
+
+
+@bp.route("/api/sentinel/ir/incidents", methods=["GET"])
+@admin_owner_required
+def sentinel_ir_incidents():
+    from .sentinel import incident_response as ir
+    return jsonify({"incidents": ir.list_incidents(request.args.get("status") or None)})
+
+
+@bp.route("/api/sentinel/ir/incidents/<incident_id>", methods=["GET"])
+@admin_owner_required
+def sentinel_ir_incident(incident_id):
+    from .sentinel import incident_response as ir
+    incident = ir.get_incident(incident_id)
+    if not incident:
+        return jsonify({"error": "Incident introuvable."}), 404
+    return jsonify({"incident": incident})
+
+
+@bp.route("/api/sentinel/ir/incidents/<incident_id>/contain", methods=["POST"])
+@admin_owner_required
+def sentinel_ir_contain(incident_id):
+    from .sentinel import incident_response as ir
+    data = request.get_json(silent=True) or {}
+    actions = data.get("actions") or ["lockdown", "evidence"]
+    try:
+        result = ir.contain(incident_id, actions, actor="admin (session)",
+                            ip=data.get("ip", ""), minutes=int(data.get("minutes") or 60))
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify(result)
+
+
+@bp.route("/api/sentinel/ir/incidents/<incident_id>/evidence", methods=["POST"])
+@admin_owner_required
+def sentinel_ir_evidence(incident_id):
+    from .sentinel import incident_response as ir
+    try:
+        return jsonify(ir.collect_evidence(incident_id, actor="admin (session)"))
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 404
+
+
+@bp.route("/api/sentinel/ir/incidents/<incident_id>/verify-evidence", methods=["GET"])
+@admin_owner_required
+def sentinel_ir_verify_evidence(incident_id):
+    from .sentinel import incident_response as ir
+    return jsonify(ir.verify_evidence(incident_id))
+
+
+@bp.route("/api/sentinel/ir/incidents/<incident_id>/resolve", methods=["POST"])
+@admin_owner_required
+def sentinel_ir_resolve(incident_id):
+    from .sentinel import incident_response as ir
+    data = request.get_json(silent=True) or {}
+    try:
+        return jsonify({"incident": ir.resolve(incident_id, data.get("note", ""), actor="admin (session)")})
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 404
+
+
+@bp.route("/api/sentinel/ir/lockdown", methods=["POST"])
+@admin_owner_required
+def sentinel_ir_lockdown():
+    """Emergency kill of the public site. Never disabled by configuration."""
+    from .sentinel import incident_response as ir
+    active = bool((request.get_json(silent=True) or {}).get("active"))
+    if active:
+        ir.set_control("lockdown", "1", "Verrouillage manuel depuis le panneau")
+        log_event("IR_LOCKDOWN", "HIGH", "INCIDENT_RESPONSE", "Site verrouillé manuellement.")
+    else:
+        ir.release("admin (session)")
+    return jsonify({"lockdown": ir.is_locked_down()})
+
+
 @bp.route("/api/sentinel/self-audit/auth", methods=["GET"])
 def sentinel_self_audit_auth():
     """Defensive self-audit of THIS application's authentication.
@@ -2240,6 +2355,156 @@ def sentinel_self_audit_auth():
     })
 
 
+# ==============================================================================
+# PHASE 1: THREAT-INFORMED VULNERABILITY PRIORITIZATION ENGINE API (ADMIN ONLY)
+# ==============================================================================
+
+@bp.route("/api/sentinel/prioritization/dashboard", methods=["GET"])
+@admin_owner_required
+def sentinel_prioritization_dashboard_api():
+    """Returns aggregated risk metrics and top prioritized CVEs correlated to assets."""
+    limit = min(int(request.args.get("limit", 100) or 100), 500)
+    return jsonify(get_risk_dashboard(limit=limit))
+
+
+@bp.route("/api/sentinel/prioritization/cves", methods=["GET"])
+@admin_owner_required
+def sentinel_prioritization_cves_list_api():
+    """Lists imported CVE intelligence records with CVSS, EPSS, KEV and exploit ref flags."""
+    limit = min(int(request.args.get("limit", 100) or 100), 500)
+    return jsonify({"cves": list_cve_catalog(limit=limit)})
+
+
+@bp.route("/api/sentinel/prioritization/cves/import", methods=["POST"])
+@admin_owner_required
+def sentinel_prioritization_cves_import_api():
+    """Imports CVE records from NIST NVD API v2.0 (by cve_ids/keyword) or a JSON feed payload."""
+    data = request.get_json(silent=True) or {}
+    if "payload" in data or "cves" in data or "vulnerabilities" in data:
+        raw_payload = data.get("payload", data)
+        try:
+            res = import_cves_from_payload(raw_payload, source_name=str(data.get("source") or "json_import"))
+            return jsonify(res), (200 if res.get("success") else 400)
+        except ValueError as exc:
+            return jsonify({"success": False, "error": str(exc)}), 400
+
+    cve_ids = data.get("cve_ids")
+    keyword = data.get("keyword")
+    limit = int(data.get("limit", 10) or 10)
+    res = fetch_and_import_nvd_cves(cve_ids=cve_ids, keyword=keyword, limit=limit)
+    return jsonify(res), (200 if res.get("success") else 400)
+
+
+@bp.route("/api/sentinel/prioritization/epss/sync", methods=["POST"])
+@admin_owner_required
+def sentinel_prioritization_epss_sync_api():
+    """Synchronizes FIRST EPSS probability scores from live API, JSON payload, or CSV snapshot."""
+    data = request.get_json(silent=True) or {}
+    res = sync_epss_scores(
+        cve_ids=data.get("cve_ids"),
+        epss_payload=data.get("epss_payload"),
+        csv_text=data.get("csv_text"),
+    )
+    return jsonify(res), (200 if res.get("success") else 502)
+
+
+@bp.route("/api/sentinel/prioritization/kev/sync", methods=["POST"])
+@admin_owner_required
+def sentinel_prioritization_kev_sync_api():
+    """Synchronizes the official CISA Known Exploited Vulnerabilities (KEV) catalog."""
+    data = request.get_json(silent=True) or {}
+    res = sync_cisa_kev_catalog(
+        kev_payload=data.get("kev_payload"),
+        auto_register_cves=bool(data.get("auto_register_cves", False)),
+        limit_auto_register=int(data.get("limit_auto_register", 50) or 50),
+    )
+    return jsonify(res), (200 if res.get("success") else 502)
+
+
+@bp.route("/api/sentinel/prioritization/kev", methods=["GET"])
+@admin_owner_required
+def sentinel_prioritization_kev_list_api():
+    """Lists locally cached CISA KEV entries."""
+    limit = min(int(request.args.get("limit", 50) or 50), 250)
+    search = request.args.get("q", "")
+    return jsonify({"entries": list_kev_entries(limit=limit, search=search)})
+
+
+@bp.route("/api/sentinel/prioritization/correlate", methods=["POST"])
+@admin_owner_required
+def sentinel_prioritization_correlate_api():
+    """Correlates imported CVEs against inventoried assets & calculates explainable priority scores."""
+    data = request.get_json(silent=True) or {}
+    res = run_prioritization_correlation(
+        project_id=data.get("project_id"),
+        include_unmatched_cves=bool(data.get("include_unmatched_cves", True)),
+    )
+    return jsonify(res)
+
+
+@bp.route("/api/sentinel/prioritization/risks/<risk_id>/status", methods=["POST"])
+@admin_owner_required
+def sentinel_prioritization_risk_status_api(risk_id):
+    """Updates workflow status ('open', 'mitigated', 'accepted_risk') of a prioritized risk."""
+    data = request.get_json(silent=True) or {}
+    try:
+        updated = update_risk_status(risk_id, data.get("status", ""))
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    if not updated:
+        return jsonify({"error": "Risque priorisé introuvable."}), 404
+    return jsonify({"success": True, "risk_id": risk_id, "status": data.get("status")})
+
+
+# ==============================================================================
+# PHASE 2: THEORETICAL ATTACK GRAPH API (ADMIN ONLY)
+# ==============================================================================
+
+@bp.route("/api/sentinel/attack-graph", methods=["GET"])
+@admin_owner_required
+def sentinel_attack_graph_api():
+    """Builds and returns the theoretical attack graph (no active attacks executed)."""
+    project_id = request.args.get("project_id") or None
+    scenario_id = request.args.get("scenario_id") or None
+    try:
+        max_hops = int(request.args.get("max_hops", 5) or 5)
+    except (TypeError, ValueError):
+        max_hops = 5
+    try:
+        return jsonify(build_theoretical_attack_graph(project_id=project_id, scenario_id=scenario_id, max_hops=max_hops))
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 404
+
+
+@bp.route("/api/sentinel/attack-graph/scenarios", methods=["GET"])
+@admin_owner_required
+def sentinel_attack_graph_scenarios_api():
+    """Lists predefined theoretical attack graph scenarios."""
+    return jsonify({"scenarios": list_predefined_scenarios()})
+
+
+@bp.route("/api/sentinel/attack-graph/relations", methods=["GET", "POST"])
+@admin_owner_required
+def sentinel_attack_graph_relations_api():
+    """Lists or registers directed relationships between inventoried assets."""
+    if request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        try:
+            rel = register_asset_relation(
+                source_asset_id=data.get("source_asset_id", ""),
+                target_asset_id=data.get("target_asset_id", ""),
+                relation_type=data.get("relation_type", "depends_on"),
+                protocol_port=data.get("protocol_port", ""),
+                trust_boundary_crossed=bool(data.get("trust_boundary_crossed", True)),
+                weight=float(data.get("weight", 1.0) or 1.0),
+                notes=data.get("notes", ""),
+            )
+            return jsonify({"success": True, "relation": rel}), 201
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+    return jsonify({"relations": list_asset_relations()})
+
+
 def init_security(app):
     init_db()
     init_plan_tables()
@@ -2252,6 +2517,8 @@ def init_security(app):
     init_kali_tables()
     init_user_llm_tables()
     init_pentagi_tables()
+    init_prioritization_tables()
+    init_attack_graph_tables()
     if not app.config.get("TESTING"):
         from .scheduler import start_background_scheduler
         start_background_scheduler(interval_seconds=60)
