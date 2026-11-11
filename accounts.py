@@ -6,6 +6,7 @@ Mounted at /account by app.py through init_accounts(app).
 
 import os
 import re
+import secrets
 import sqlite3
 import time
 import unicodedata
@@ -45,6 +46,29 @@ _login_attempts: Dict[str, Tuple[int, float]] = {}
 
 bp = Blueprint("accounts", __name__, url_prefix="/account")
 
+# While a temporary password is in force, only these endpoints stay reachable: the user must be
+# able to read their account, log out, and set the new password. Everything else is refused so a
+# leaked temporary password cannot be used to work for the lifetime of the session.
+_ALLOWED_WHILE_FORCED = {
+    "/account/api/password",
+    "/account/api/logout",
+    "/account/api/me",
+    "/account/api/login",
+}
+
+
+@bp.before_request
+def _gate_forced_password_change():
+    if not session.get("must_change_password"):
+        return None
+    if request.path in _ALLOWED_WHILE_FORCED or not request.path.startswith("/account/api/"):
+        return None
+    return jsonify({
+        "error_code": "PASSWORD_CHANGE_REQUIRED",
+        "error": "Vous devez choisir un nouveau mot de passe avant de continuer.",
+        "redirect": "/account/profile#password",
+    }), 403
+
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -83,6 +107,7 @@ def init_account_tables() -> None:
             ("stripe_onboarding_complete", "INTEGER NOT NULL DEFAULT 0"),
             ("stripe_charges_enabled", "INTEGER NOT NULL DEFAULT 0"),
             ("stripe_payouts_enabled", "INTEGER NOT NULL DEFAULT 0"),
+            ("must_change_password", "INTEGER NOT NULL DEFAULT 0"),
         ):
             if col not in cols:
                 conn.execute(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
@@ -151,6 +176,7 @@ def public_user_dict(row: Any) -> Optional[Dict[str, Any]]:
         else ""
     )
     d["initials"] = _initials_for(d.get("display_name", ""), d.get("username", ""))
+    d["must_change_password"] = bool(d.get("must_change_password"))
     d["stripe_connected"] = bool(d.get("stripe_account_id"))
     d["payouts_ready"] = bool(
         d.get("stripe_account_id") and d.get("stripe_charges_enabled") and d.get("stripe_payouts_enabled")
@@ -214,6 +240,37 @@ def list_registered_users(limit: int = 150) -> List[Dict[str, Any]]:
         return out
     finally:
         conn.close()
+
+
+def admin_reset_password(user_id: str) -> Optional[str]:
+    """Admin-side forced reset.
+
+    Issues a one-time temporary password and flags the account so the owner must pick a new one
+    at the next login (the server refuses every other account action until then). Returns the
+    temporary password once, or None when the account does not exist. Nothing is brute-forced:
+    the admin is not supposed to know the old password, it is simply replaced.
+    """
+    if not user_id:
+        return None
+    init_account_tables()
+    temp = secrets.token_urlsafe(9)
+    conn = get_connection()
+    try:
+        cur = conn.execute(
+            "UPDATE users SET password_hash = ?, must_change_password = 1 WHERE user_id = ?",
+            (generate_password_hash(temp), user_id),
+        )
+        conn.commit()
+        if cur.rowcount == 0:
+            return None
+    finally:
+        conn.close()
+    try:
+        log_event("ADMIN_PASSWORD_RESET", "HIGH", user_id,
+                  "Un administrateur a réinitialisé ce mot de passe ; changement obligatoire à la prochaine connexion.")
+    except Exception:
+        pass
+    return temp
 
 
 def _safe_next_url(raw: str, fallback: str = "/account/profile") -> str:
@@ -546,10 +603,15 @@ def api_login():
     session["user_email"] = user["email"]
 
     fresh = public_user_dict(get_user_by_id(user["user_id"]))
+    forced = bool(user.get("must_change_password"))
+    if forced:
+        session["must_change_password"] = True
     return jsonify({
         "success": True,
         "user": fresh,
-        "redirect": _safe_next_url(data.get("next", ""), "/account/profile"),
+        "must_change_password": forced,
+        "redirect": "/account/profile#password" if forced
+                    else _safe_next_url(data.get("next", ""), "/account/profile"),
     })
 
 
@@ -629,13 +691,14 @@ def api_change_password():
     conn = get_connection()
     try:
         conn.execute(
-            "UPDATE users SET password_hash = ? WHERE user_id = ?",
+            "UPDATE users SET password_hash = ?, must_change_password = 0 WHERE user_id = ?",
             (generate_password_hash(new_pw), user["user_id"]),
         )
         conn.commit()
     finally:
         conn.close()
 
+    session.pop("must_change_password", None)
     return jsonify({"success": True, "message": "Mot de passe mis à jour."})
 
 

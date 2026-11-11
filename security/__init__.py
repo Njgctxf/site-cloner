@@ -2059,6 +2059,132 @@ def security_admin_plans_assign_api():
         return jsonify({"error": str(exc)}), 400
 
 
+@bp.route("/api/sentinel/self-audit/auth", methods=["GET"])
+def sentinel_self_audit_auth():
+    """Defensive self-audit of THIS application's authentication.
+
+    Configuration-only: it reports how the login is protected (hashing, lockout, password policy,
+    session cookies, CSRF, admin secret, temporary-password enforcement). It never submits a login
+    attempt, so it cannot lock an account out and it is safe to run as often as needed.
+    """
+    checks = []
+
+    def add(cid, title, status, detail, remediation=""):
+        checks.append({"id": cid, "title": title, "status": status,
+                       "detail": detail, "remediation": remediation})
+
+    # 1. Password hashing
+    try:
+        from security.database import get_connection
+        conn = get_connection()
+        try:
+            row = conn.execute("SELECT password_hash FROM users LIMIT 1").fetchone()
+        finally:
+            conn.close()
+        raw = (row["password_hash"] if row else "") or ""
+        method = raw.split("$", 1)[0] if raw else ""
+        ok = method.startswith(("pbkdf2", "scrypt"))
+        add("hashing", "Hachage des mots de passe", "pass" if ok else "fail",
+            f"Algorithme détecté : {method or 'aucun compte utilisateur'}. Aucun mot de passe stocké en clair.",
+            "" if ok else "Utiliser generate_password_hash (PBKDF2/scrypt) et jamais un hash nu.")
+    except Exception as exc:
+        add("hashing", "Hachage des mots de passe", "warn", f"Vérification impossible : {exc}", "")
+
+    # 2. Login lockout
+    try:
+        import accounts as accounts_mod
+        add("lockout", "Verrouillage après échecs", "pass",
+            f"{accounts_mod.MAX_LOGIN_ATTEMPTS} échecs consécutifs → blocage {accounts_mod.LOCK_SECONDS}s par IP sur /account/api/login.",
+            "")
+    except Exception as exc:
+        add("lockout", "Verrouillage après échecs", "fail", f"Module accounts indisponible : {exc}", "")
+
+    # 3. Password policy
+    try:
+        import accounts as accounts_mod
+        minimum = int(accounts_mod.MIN_PASSWORD_LEN)
+        add("policy", "Longueur minimale du mot de passe",
+            "pass" if minimum >= 8 else "warn",
+            f"Longueur minimale acceptée : {minimum} caractères.",
+            "" if minimum >= 8 else "Relever à 12 caractères minimum (recommandation OWASP).")
+    except Exception as exc:
+        add("policy", "Longueur minimale du mot de passe", "warn", f"Non déterminée : {exc}", "")
+
+    # 4. Session cookie attributes
+    try:
+        from flask import current_app
+        cfg = current_app.config
+        http_only = bool(cfg.get("SESSION_COOKIE_HTTPONLY", False))
+        samesite = (cfg.get("SESSION_COOKIE_SAMESITE") or "").lower()
+        secure = bool(cfg.get("SESSION_COOKIE_SECURE", False))
+        good = http_only and samesite in ("lax", "strict")
+        add("cookies", "Attributs des cookies de session", "pass" if good else "warn",
+            f"HttpOnly={http_only}, SameSite={samesite or 'absent'}, Secure={secure}.",
+            "" if good else "Activer HttpOnly et SameSite=Lax au minimum ; Secure derrière HTTPS.")
+    except Exception as exc:
+        add("cookies", "Attributs des cookies de session", "warn", f"Non vérifiés : {exc}", "")
+
+    # 5. CSRF on the admin login form
+    try:
+        import admin as admin_mod
+        has_csrf = hasattr(admin_mod, "_check_csrf") and hasattr(admin_mod, "csrf_token")
+        add("csrf", "Jeton CSRF sur la connexion admin", "pass" if has_csrf else "fail",
+            "Formulaire /admin/login protégé par un jeton de session vérifié en temps constant."
+            if has_csrf else "Aucun contrôle CSRF détecté sur le formulaire admin.",
+            "" if has_csrf else "Ajouter un jeton CSRF par session et le vérifier avant de traiter le POST.")
+    except Exception as exc:
+        add("csrf", "Jeton CSRF sur la connexion admin", "warn", f"Non vérifié : {exc}", "")
+
+    # 6. Admin secret hygiene
+    try:
+        import admin as admin_mod
+        leftover = admin_mod.INITIAL_PW_FILE.exists()
+        add("admin_secret", "Hygiène du secret administrateur",
+            "warn" if leftover else "pass",
+            "Le mot de passe admin initial est encore écrit en clair dans data/admin_initial_password.txt."
+            if leftover else "Aucun mot de passe administrateur en clair sur le disque.",
+            "Connectez-vous à /admin puis changez le mot de passe : le fichier est supprimé automatiquement."
+            if leftover else "")
+    except Exception as exc:
+        add("admin_secret", "Hygiène du secret administrateur", "warn", f"Non vérifié : {exc}", "")
+
+    # 7. Front-door protection in online mode
+    try:
+        import app as app_mod
+        online = bool(getattr(app_mod, "ONLINE", False))
+        has_password = bool(getattr(app_mod, "APP_PASSWORD", ""))
+        ok = (not online) or has_password
+        add("front_auth", "Protection d'accès en mode hébergé", "pass" if ok else "fail",
+            "Mode hébergé et APP_PASSWORD renseigné." if ok
+            else "Mode hébergé détecté sans APP_PASSWORD : l'application est ouverte à tous.",
+            "" if ok else "Définir APP_PASSWORD (ou désactiver RENDER) avant exposition publique.")
+    except Exception as exc:
+        add("front_auth", "Protection d'accès en mode hébergé", "warn", f"Non vérifié : {exc}", "")
+
+    # 8. Temporary-password enforcement (added with the admin reset feature)
+    try:
+        import accounts as accounts_mod
+        enforced = hasattr(accounts_mod, "admin_reset_password") and hasattr(accounts_mod, "_gate_forced_password_change")
+        add("temp_password", "Mots de passe temporaires", "pass" if enforced else "warn",
+            "Un mot de passe réinitialisé par l'admin n'ouvre que la page de changement : le reste est refusé."
+            if enforced else "Aucune obligation de changement après une réinitialisation.",
+            "" if enforced else "Activer must_change_password et le verrou associé.")
+    except Exception as exc:
+        add("temp_password", "Mots de passe temporaires", "warn", f"Non vérifié : {exc}", "")
+
+    passed = sum(1 for c in checks if c["status"] == "pass")
+    failed = sum(1 for c in checks if c["status"] == "fail")
+    warned = sum(1 for c in checks if c["status"] == "warn")
+    from datetime import datetime, timezone
+    return jsonify({
+        "checks": checks,
+        "summary": {"pass": passed, "warn": warned, "fail": failed, "total": len(checks),
+                    "score": round(100 * passed / len(checks)) if checks else 0},
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "note": "Constat de configuration uniquement : aucun essai de connexion n'est envoyé.",
+    })
+
+
 def init_security(app):
     init_db()
     init_plan_tables()

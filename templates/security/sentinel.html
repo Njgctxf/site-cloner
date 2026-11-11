@@ -590,6 +590,7 @@
                 <a href="#" id="openSkillsLibBtn" class="topbar-pill"><i class="fa-solid fa-book"></i> Comp&eacute;tences <span class="pill-tag">1774</span></a>
                 <a href="#" id="openClaudeMcpBtn" class="topbar-pill"><i class="fa-solid fa-plug-circle-bolt"></i> Claude MCP <span id="claudeMcpStatusPill" class="pill-tag">PRO/MAX</span></a>
                 <a href="#" id="openUserLlmBtn" class="topbar-pill"><i class="fa-solid fa-key"></i> Fournisseurs</a>
+                <a href="#" id="openSelfAuditBtn" class="topbar-pill"><i class="fa-solid fa-user-shield"></i> Robustesse login</a>
                 <a href="{{ lab_url }}" target="_blank" class="topbar-pill"><i class="fa-solid fa-flask"></i> Sandbox</a>
             </div>
         </header>
@@ -1368,6 +1369,78 @@
         </div>
     </div>
 </div>
+
+<!-- Constat défensif : robustesse de l'authentification de CETTE application (aucune tentative de connexion) -->
+<div class="modal-overlay" id="selfAuditModal">
+    <div class="modal-card" style="width: 760px; max-width: 95vw; max-height: 88vh; display: flex; flex-direction: column;">
+        <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--line); padding-bottom:10px; margin-bottom:12px;">
+            <div style="display:flex; align-items:center; gap:12px;">
+                <i class="fa-solid fa-user-shield" style="color: var(--accent); font-size:1.4rem;"></i>
+                <div>
+                    <h3 style="margin:0; font-size:1.05rem; color: var(--text);">ROBUSTESSE DE LA CONNEXION</h3>
+                    <small style="color: var(--muted); font-size:0.74rem;">Constat de configuration — aucun essai de connexion n'est envoyé</small>
+                </div>
+            </div>
+            <div style="display:flex; align-items:center; gap:10px;">
+                <span id="selfAuditScore" class="pill-tag">&hellip;</span>
+                <button type="button" onclick="closeSelfAudit()" style="background:none; border:none; color: var(--muted); font-size:1.2rem; cursor:pointer;">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+        </div>
+        <div id="selfAuditList" style="flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:8px;"></div>
+        <div style="margin-top:10px; padding-top:10px; border-top:1px solid var(--line); display:flex; justify-content:space-between; align-items:center;">
+            <span style="color: var(--dim); font-size:0.72rem;">Hachage, verrouillage, politique, cookies, CSRF, secret admin.</span>
+            <button type="button" onclick="closeSelfAudit()" style="background: rgba(255,255,255,0.06); color: var(--text); border:1px solid var(--line-strong); padding:6px 16px; border-radius:999px; font-size:0.8rem; cursor:pointer;">Fermer</button>
+        </div>
+    </div>
+</div>
+
+<script>
+(function () {
+    var openBtn = document.getElementById('openSelfAuditBtn');
+    var modal = document.getElementById('selfAuditModal');
+    if (!openBtn || !modal) return;
+    var list = document.getElementById('selfAuditList');
+    var score = document.getElementById('selfAuditScore');
+    var COLORS = { pass: '#10b981', warn: '#f59e0b', fail: '#ef4444' };
+    var LABELS = { pass: 'OK', warn: 'A SURVEILLER', fail: 'ECHEC' };
+
+    function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+
+    function render(data) {
+        var summary = data.summary || {};
+        score.textContent = (summary.score || 0) + '%';
+        score.style.color = summary.fail ? '#ef4444' : '#10b981';
+        list.innerHTML = (data.checks || []).map(function (c) {
+            var color = COLORS[c.status] || '#94a3b8';
+            var fix = c.remediation ? '<div style="color:#93c5fd;margin-top:4px;">&rarr; ' + esc(c.remediation) + '</div>' : '';
+            return '<div style="border:1px solid var(--line); border-left:3px solid ' + color + '; border-radius:8px; padding:10px 12px; background: rgba(255,255,255,0.02);">' +
+                '<div style="display:flex; justify-content:space-between; gap:10px; align-items:baseline;">' +
+                '<span style="color: var(--text); font-weight:600; font-size:0.85rem;">' + esc(c.title) + '</span>' +
+                '<span style="color:' + color + '; font-size:0.68rem; font-weight:700; letter-spacing:.04em;">' + (LABELS[c.status] || c.status) + '</span></div>' +
+                '<div style="color: var(--muted); font-size:0.76rem; margin-top:4px;">' + esc(c.detail) + '</div>' + fix + '</div>';
+        }).join('');
+    }
+
+    function load() {
+        list.innerHTML = '<div style="color: var(--muted); font-size:0.8rem;">Analyse de la configuration…</div>';
+        fetch('/__sc/security/api/sentinel/self-audit/auth')
+            .then(function (r) { return r.json(); })
+            .then(render)
+            .catch(function () {
+                list.innerHTML = '<div style="color:#ef4444; font-size:0.8rem;">Constat indisponible.</div>';
+            });
+    }
+
+    openBtn.addEventListener('click', function (e) { e.preventDefault(); modal.classList.add('active'); load(); });
+    window.closeSelfAudit = function () { modal.classList.remove('active'); };
+})();
+</script>
 
 <script src="/__sc/static/security/sentinel.js"></script>
 </body>

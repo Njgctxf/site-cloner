@@ -291,6 +291,32 @@ def change_password():
     return jsonify({"status": "updated"})
 
 
+@bp.route("/api/users")
+@login_required
+def users():
+    """Registered accounts, without any password material."""
+    from accounts import list_registered_users
+    return jsonify({"users": list_registered_users()})
+
+
+@bp.route("/api/users/<user_id>/reset-password", methods=["POST"])
+@login_required
+def reset_user_password(user_id):
+    """Forced reset: the admin issues a temporary password; the owner must change it at next login.
+
+    This replaces the password, it does not recover or guess the old one.
+    """
+    from accounts import admin_reset_password
+    temp = admin_reset_password(user_id)
+    if not temp:
+        return jsonify({"error": "Utilisateur introuvable."}), 404
+    return jsonify({
+        "status": "reset",
+        "temporary_password": temp,
+        "message": "Transmettez ce mot de passe à l'utilisateur : il devra le changer à la prochaine connexion.",
+    })
+
+
 def init_admin(app, **ctx):
     """ctx: load_manifest, jobs, active_servers, CLONED_DIR, delete_site, stop_serve."""
     _ctx.update(ctx)

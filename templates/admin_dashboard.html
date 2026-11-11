@@ -147,6 +147,7 @@
     <button data-tab="orders"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg></span> Commandes</button>
     <button data-tab="security"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l8 3.5v5.5c0 4.5-3.4 8.5-8 9.5-4.6-1-8-5-8-9.5V6.5L12 3z"/></svg></span> Sécurité &amp; Offres <span class="n" id="n-alerts"></span></button>
     <button data-tab="settings"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span> Compte</button>
+    <button data-tab="users"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3.2"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 5.5a3 3 0 0 1 0 5.6M17.5 20a5.5 5.5 0 0 0-2-4.3"/></svg></span> Utilisateurs <span class="n" id="n-users"></span></button>
     <div class="bottom">
       <a class="link" href="/__sc/home"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg></span> Accueil</a>
       <a class="link" href="/__sc/" target="_blank" rel="noopener"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></span> Cloneur</a>
@@ -242,6 +243,15 @@
       <div class="ui-card" style="overflow-x:auto;margin-top:18px"><table class="ui-table">
         <thead><tr><th>Date</th><th>Produit</th><th>E-mail</th><th>Montant</th><th>Statut</th><th>Téléch.</th></tr></thead>
         <tbody id="orders-body"></tbody>
+      </table></div>
+    </section>
+
+    <!-- ===== users ===== -->
+    <section class="tab" id="tab-users">
+      <div class="top"><div><h1>Utilisateurs</h1><div class="sub">Comptes inscrits. « R&eacute;initialiser » &eacute;met un mot de passe temporaire que l'utilisateur devra changer d&egrave;s sa prochaine connexion.</div></div></div>
+      <div class="ui-card" style="overflow-x:auto;margin-top:18px"><table class="ui-table">
+        <thead><tr><th>Utilisateur</th><th>E-mail</th><th>R&ocirc;le</th><th>Inscription</th><th>Derni&egrave;re connexion</th><th>Mot de passe</th><th></th></tr></thead>
+        <tbody id="users-body"></tbody>
       </table></div>
     </section>
 
@@ -1062,8 +1072,28 @@ async function loadOrders() {
     <td>${esc(o.downloads)}</td></tr>`).join('') : `<tr><td colspan="6">${empty(ADMIN_IC.card, 'Aucune commande pour le moment.')}</td></tr>`;
 }
 
+// ---------- users ----------
+async function loadUsers() {
+  const r = await api('/users');
+  const list = r.users || [];
+  const fmt = t => { try { return t ? new Date(t).toLocaleString('fr-FR') : '—'; } catch (e) { return '—'; } };
+  $('#n-users').textContent = list.length;
+  $('#users-body').innerHTML = !list.length
+    ? `<tr><td colspan="7">${empty(ADMIN_IC.card, 'Aucun utilisateur inscrit.')}</td></tr>`
+    : list.map(u => `
+      <tr>
+        <td><b>${esc(u.display_name || u.username || u.user_id)}</b><div class="ui-muted" style="font-size:.78rem">@${esc(u.username || '')}</div></td>
+        <td>${esc(u.email || '')}</td>
+        <td><span class="ui-badge">${esc(u.role || 'user')}</span></td>
+        <td>${esc(fmt(u.created_at))}</td>
+        <td>${esc(fmt(u.last_login_at))}</td>
+        <td>${u.must_change_password ? '<span class="ui-badge warn">temporaire</span>' : '<span class="ui-badge ok">ok</span>'}</td>
+        <td><button class="ui-btn" data-reset="${esc(u.user_id)}">Réinitialiser</button></td>
+      </tr>`).join('');
+}
+
 // ---------- tabs & actions ----------
-const loaders = {overview: loadOverview, sites: loadSites, jobs: loadJobs, products: loadProducts, orders: loadOrders, security: loadSecurityTab, settings: async () => {}};
+const loaders = {overview: loadOverview, sites: loadSites, jobs: loadJobs, products: loadProducts, orders: loadOrders, security: loadSecurityTab, settings: async () => {}, users: loadUsers};
 let current = 'overview';
 function show(tab) {
   current = tab;
@@ -1089,7 +1119,7 @@ $('#assign-plan-form')?.addEventListener('submit', async e => {
 });
 
 document.addEventListener('click', async e => {
-  const el = e.target.closest('[data-del],[data-stop],[data-edit],[data-toggle],[data-review],[data-clear],[data-mdel],[data-mmove],[data-goto],[data-assign-uid]');
+  const el = e.target.closest('[data-del],[data-stop],[data-edit],[data-toggle],[data-review],[data-clear],[data-mdel],[data-mmove],[data-goto],[data-assign-uid],[data-reset]');
   if (!el) return;
   const d = el.dataset;
   try {
@@ -1104,6 +1134,13 @@ document.addEventListener('click', async e => {
       await api('/platform/assign-plan', 'POST', { user_id: d.assignUid, plan_id: sel ? sel.value : 'free' });
       toast('Offre mise à jour', 'ok');
       await loadSecurityTab();
+    }
+    if (d.reset) {
+      if (!await UI.confirm('Réinitialiser le mot de passe de cet utilisateur ? Il devra en choisir un nouveau à sa prochaine connexion.', {ok: 'Réinitialiser'})) return;
+      const r = await api('/users/' + encodeURIComponent(d.reset) + '/reset-password', 'POST');
+      window.prompt('Mot de passe temporaire (à transmettre à l\'utilisateur) :', r.temporary_password);
+      toast('Mot de passe réinitialisé', 'ok');
+      await loadUsers();
     }
     if (d.del && await UI.confirm('Supprimer définitivement ce site cloné ?', {ok: 'Supprimer'})) { await api('/sites/' + encodeURIComponent(d.del), 'DELETE'); toast('Site supprimé', 'ok'); loadSites(); }
     if (d.stop) { await api('/sites/' + encodeURIComponent(d.stop) + '/stop', 'POST'); toast('Aperçu arrêté', 'ok'); loadSites(); }
