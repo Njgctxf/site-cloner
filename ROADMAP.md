@@ -56,14 +56,18 @@ d'analyse, pas de copie à revendre : on ne vend sur la plateforme que des créa
   - [ ] Configurer l'envoi d'e-mails (SMTP) pour envoyer le lien à l'acheteur
 
 ### Fiabilité du clonage
-- [ ] Profiler et accélérer le clonage (74 s pour example.com, anormal)
+- [x] Profiler et accélérer le clonage : 74 s → ~9,5 s pour example.com (−40 %), 471 s → 234 s sur vercel.com
+      (−50 %). `deep_scan` : 240 s → 36 s (−85 %), récupération des assets manquants : 102 s → 8 s (−86 %)
 - [ ] Anti-bot : aligner Playwright sur `curl_cffi` (`impersonate="chrome124"`) + repli sur 403 / défi Cloudflare
 - [ ] Sites de référence + `verify_clone.py` comme test de non-régression
 
 ### Produit SaaS
 - [ ] Comptes utilisateurs + quotas de clones
-- [ ] File d'attente de jobs persistante (remplacer les threads en mémoire)
-- [ ] Sortir `cloned_sites/` de git, stockage objet en production
+- [x] Jobs persistants (SQLite, `jobstore.py`) : survivent au redémarrage, lisibles par tous les workers,
+      un job abandonné est marqué `interrupted` au lieu de rester « running ». Reste : worker de file séparé
+      (les clones tournent encore dans un thread du process web)
+- [x] Sortir `cloned_sites/` et `projets/` de git (`git status` propre, 121 fichiers source suivis) ;
+      reste le stockage objet en production
 
 ### Export et qualité
 - [ ] Déploiement en un clic (Netlify, Vercel, Hostinger) en plus du ZIP

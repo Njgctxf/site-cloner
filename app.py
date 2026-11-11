@@ -27,6 +27,7 @@ if hasattr(sys.stdout, "reconfigure"):
         pass
 
 from cloner import clone_site
+from jobstore import JobStore
 from site_server import resolve, resolve_post, make_server
 from admin import init_admin
 from accounts import init_accounts
@@ -79,8 +80,13 @@ def require_auth():
         return Response("Authentification requise", 401, {"WWW-Authenticate": 'Basic realm="SiteCloner"'})
     return None
 
-# In-memory tracking
-jobs = {}
+# Persistent tracking. Jobs live in SQLite (see jobstore.py) so a restart does not lose them and
+# every worker of a multi-process deployment reads the same view. Preview servers stay in-process:
+# a listening socket cannot be shared between processes, so active_servers is local to the worker
+# that started it (see docs: run one web process while previews rely on KEEP-alive local servers).
+JOBS_DB = Path(os.environ.get("JOBS_DB") or (BASE_DIR / "data" / "jobs.sqlite"))
+jobs = JobStore(JOBS_DB, stale_after=float(os.environ.get("JOBS_STALE_SECONDS", "120")))
+jobs.reconcile_stale()
 active_servers = {}  # site_id -> {"port": port, "httpd": server_instance, "thread": thread}
 
 def load_manifest():
@@ -224,24 +230,18 @@ def start_clone():
     site_id = f"{domain}_{job_id}"
     dest_dir = CLONED_DIR / site_id
 
-    jobs[job_id] = {
-        "job_id": job_id,
-        "site_id": site_id,
-        "url": url,
-        "status": "running",
-        "progress": {"current": 0, "total": 10, "message": "Initialisation du pipeline de clonage..."},
-        "result": None,
-        "error": None
-    }
+    jobs.create(
+        job_id,
+        site_id=site_id,
+        url=url,
+        payload={"crawl_all_pages": crawl_all_pages, "max_pages": max_pages,
+                 "rea_mode": rea_mode, "user_id": user_id},
+        progress={"current": 0, "total": 10, "message": "Initialisation du pipeline de clonage..."},
+    )
 
     def worker():
         def update_progress(current, total, message):
-            if job_id in jobs:
-                jobs[job_id]["progress"] = {
-                    "current": current,
-                    "total": total,
-                    "message": message
-                }
+            jobs.update(job_id, progress={"current": current, "total": total, "message": message})
 
         try:
             res = clone_site(
@@ -272,14 +272,11 @@ def start_clone():
                     sync_cloned_sites()
                 except Exception:
                     pass
-                jobs[job_id]["status"] = "completed"
-                jobs[job_id]["result"] = res
+                jobs.update(job_id, status="completed", result=res)
             else:
-                jobs[job_id]["status"] = "failed"
-                jobs[job_id]["error"] = res.get("error", "Unknown error")
+                jobs.update(job_id, status="failed", error=res.get("error", "Unknown error"))
         except Exception as e:
-            jobs[job_id]["status"] = "failed"
-            jobs[job_id]["error"] = str(e)
+            jobs.update(job_id, status="failed", error=str(e))
 
     thread = threading.Thread(target=worker, daemon=True)
     thread.start()
@@ -297,7 +294,7 @@ def get_status(job_id):
 def list_sites():
     manifest = load_manifest()
     sites = [m for m in manifest.values() if (CLONED_DIR / m.get("id", "")).is_dir()]
-    running = {j["site_id"] for j in jobs.values() if j.get("status") == "running"}
+    running = jobs.running_site_ids()
     # Add active server port if running
     for s in sites:
         sid = s.get("id")
