@@ -26,6 +26,13 @@ class SecurityViolation(Exception):
 # needs a written 'pentest' mandate covering the target, in addition to the ordinary scope check.
 OFFENSIVE_KALI_CATEGORIES = {"exploit", "post_exploit", "credential"}
 
+
+def _flag_matches(value: str, pattern: str) -> bool:
+    """Matches an argument against a flag pattern; a trailing * makes it a prefix match."""
+    if pattern.endswith("*"):
+        return value.startswith(pattern[:-1])
+    return value == pattern
+
 class SentinelGuardian:
     """
     Enforces deterministic boundaries around the Sentinel AI agent.
@@ -47,12 +54,15 @@ class SentinelGuardian:
     def is_kill_switch_active(self) -> bool:
         return self._kill_switch_active
 
-    def validate_target(self, url: str, test_type: Optional[str] = None) -> Tuple[bool, str]:
+    def validate_target(self, url: str, test_type: Optional[str] = None,
+                        require_mandate: bool = False,
+                        classification: str = "pentest") -> Tuple[bool, str]:
         """
         Ensures the target is:
         1. Formatted correctly
         2. Authorized in universal scope (verified domain, enterprise asset mandate, or local lab)
         3. Protected against SSRF / unauthorized internal targeting
+        4. When `require_mandate` is set (every offensive path), covered by an active written mandate
         """
         if self._kill_switch_active:
             return False, "Opération bloquée : Le Kill-Switch de sécurité est actif."
@@ -79,7 +89,17 @@ class SentinelGuardian:
             if not is_safe:
                 return False, f"Rejet Anti-SSRF Guardian : {err}"
 
-        # 3. Rate limiting check
+        # 3. Written mandate (offensive paths only). Checked before anything else is looked at, so a
+        #    target that merely looks authorised can never reach an exploitation tool untracked.
+        if require_mandate:
+            from .mandates import require_mandate as _require_mandate
+            allowed, reason, _mandate = _require_mandate(url, classification=classification,
+                                                         action="offensive:validate_target",
+                                                         actor="guardian")
+            if not allowed:
+                return False, f"Action offensive refusée : {reason}"
+
+        # 4. Rate limiting check
         now = time.time()
         self._recent_requests = [t for t in self._recent_requests if now - t < 60]
         rate_limit = (auth_ctx or {}).get("rate_limit") or self._rate_limit_per_minute
@@ -157,15 +177,28 @@ class SentinelGuardian:
 
             custom_args = arguments.get("custom_args") or arguments.get("arguments") or []
             if isinstance(custom_args, list):
+                meta = PERMITTED_KALI_TOOLS[kali_tool]
+                disallowed = meta.get("disallowed_flags", [])
+                pentest_only = meta.get("pentest_only_flags", [])
+                pentest_authorised: Optional[bool] = None
                 for a in custom_args:
-                    if SHELL_INJECTION_PATTERN.search(str(a)):
-                        return False, f"Motif d'injection de commande shell détecté dans les arguments Kali : '{a}'"
-                    disallowed = PERMITTED_KALI_TOOLS[kali_tool].get("disallowed_flags", [])
+                    arg = str(a)
+                    if SHELL_INJECTION_PATTERN.search(arg):
+                        return False, f"Motif d'injection de commande shell détecté dans les arguments Kali : '{arg}'"
                     for dis in disallowed:
-                        if dis.endswith("*") and str(a).startswith(dis[:-1]):
-                            return False, f"Option de commande interdite par le Guardian ({a})"
-                        elif str(a) == dis:
-                            return False, f"Option de commande interdite par le Guardian ({a})"
+                        if _flag_matches(arg, dis):
+                            return False, f"Option de commande interdite par le Guardian ({arg})"
+                    # Flags that turn a scan into exploitation: unlocked only by an active pentest
+                    # mandate covering the target. A scope entry alone is not enough.
+                    for dis in pentest_only:
+                        if not _flag_matches(arg, dis):
+                            continue
+                        if pentest_authorised is None:
+                            pentest_authorised, why = self.validate_offensive_action(
+                                target, "pentest", tool=kali_tool)
+                            if not pentest_authorised:
+                                return False, f"Option réservée à un mandat pentest ({arg}). {why}"
+                        break
 
         # Specific PentAGI Autonomous Pentesting Campaign Verification
         if tool_name in ("launch_pentagi_audit", "execute_pentagi_campaign"):

@@ -26,20 +26,27 @@ DEFAULT_KALI_PORT = 5000
 DEFAULT_KALI_BASE_URL = f"http://{DEFAULT_KALI_HOST}:{DEFAULT_KALI_PORT}"
 DEFAULT_TIMEOUT_SECONDS = 60
 
-# Whitelisted Kali tools permitted through Sentinel AI
+# Whitelisted Kali tools permitted through Sentinel AI.
+#
+# Two flag lists matter:
+#   disallowed_flags    - never allowed, whatever the mandate says.
+#   pentest_only_flags  - unlocked only when an active 'pentest' mandate covers the target.
+#                         These are the flags that turn a scan into an exploitation attempt.
 PERMITTED_KALI_TOOLS = {
     "nmap": {
         "description": "Network exploration tool and security / port scanner.",
         "category": "recon",
         "default_args": ["-sV", "--version-light", "-T3", "-Pn"],
-        "disallowed_flags": ["-e", "--interactive", "--script=exploit*", "--script=dos*", "--resume"],
+        "disallowed_flags": ["-e", "--interactive", "--resume"],
+        "pentest_only_flags": ["--script=exploit*", "--script=dos*"],
         "max_timeout": 120
     },
     "nikto": {
         "description": "Web server security scanner for dangerous files, outdated server software and configuration flaws.",
         "category": "web_vuln",
         "default_args": ["-Tuning", "123b"],
-        "disallowed_flags": ["-mutate", "-evasion"],
+        "disallowed_flags": [],
+        "pentest_only_flags": ["-mutate", "-evasion"],
         "max_timeout": 180
     },
     "whatweb": {
@@ -47,6 +54,7 @@ PERMITTED_KALI_TOOLS = {
         "category": "fingerprint",
         "default_args": ["-a", "1", "--color=never"],
         "disallowed_flags": ["--custom-plugin", "--log-brief", "--log-verbose"],
+        "pentest_only_flags": [],
         "max_timeout": 60
     },
     "sslyze": {
@@ -54,6 +62,7 @@ PERMITTED_KALI_TOOLS = {
         "category": "crypto",
         "default_args": ["--regular"],
         "disallowed_flags": [],
+        "pentest_only_flags": [],
         "max_timeout": 90
     },
     "testssl.sh": {
@@ -61,20 +70,23 @@ PERMITTED_KALI_TOOLS = {
         "category": "crypto",
         "default_args": ["--fast", "--quiet"],
         "disallowed_flags": [],
+        "pentest_only_flags": [],
         "max_timeout": 120
     },
     "dnsrecon": {
         "description": "DNS Enumeration and scanning script for authorized domain names.",
         "category": "recon",
         "default_args": ["-t", "std"],
-        "disallowed_flags": ["-t", "axfr", "-t", "zonewalk"],
+        "disallowed_flags": [],
+        "pentest_only_flags": ["axfr", "zonewalk"],
         "max_timeout": 60
     },
     "gobuster": {
         "description": "Directory/file enumeration tool for authorized web applications.",
         "category": "web_recon",
         "default_args": ["dir", "-q", "-k"],
-        "disallowed_flags": ["--wildcard"],
+        "disallowed_flags": [],
+        "pentest_only_flags": ["--wildcard"],
         "max_timeout": 90
     },
     "whois": {
@@ -82,16 +94,26 @@ PERMITTED_KALI_TOOLS = {
         "category": "recon",
         "default_args": [],
         "disallowed_flags": [],
+        "pentest_only_flags": [],
         "max_timeout": 30
+    },
+    "searchsploit": {
+        "description": "Offline lookup in the Exploit-DB archive. Reads exploit references only, runs nothing.",
+        "category": "exploit",
+        "default_args": ["--json"],
+        "disallowed_flags": ["-w", "--www"],
+        "pentest_only_flags": [],
+        "max_timeout": 60
     },
     "sqlmap": {
         "description": "Non-destructive automated detection of SQL injection vulnerabilities.",
         "category": "app_audit",
         "default_args": ["--batch", "--level=1", "--risk=1", "--smart"],
-        "disallowed_flags": [
-            "--os-shell", "--os-cmd", "--os-pwn", "--sql-shell",
-            "--file-write", "--file-read", "--dump-all", "--dump",
-            "--drop", "--cleanup", "--priv-esc"
+        "disallowed_flags": ["--os-pwn"],
+        # Data extraction and code execution on the target: only inside a written pentest mandate.
+        "pentest_only_flags": [
+            "--os-shell", "--os-cmd", "--sql-shell", "--file-write", "--file-read",
+            "--dump-all", "--dump", "--drop", "--cleanup", "--priv-esc"
         ],
         "max_timeout": 180
     }
@@ -390,16 +412,23 @@ class KaliMCPConnector:
             "tools": all_tools_catalog
         }
 
-    def sanitize_arguments(self, tool_name: str, args: List[str]) -> Tuple[bool, List[str], str]:
+    def sanitize_arguments(self, tool_name: str, args: List[str],
+                           allow_pentest_flags: bool = False) -> Tuple[bool, List[str], str]:
         """
         Validates and sanitizes CLI arguments for a Kali tool.
         Rejects shell metacharacters and dangerous / weaponized flags.
+
+        Flags listed in `pentest_only_flags` (data extraction, code execution, evasion) are refused
+        by default; a caller may unlock them only after the Guardian has verified an active pentest
+        mandate for the target.
         """
         if tool_name not in PERMITTED_KALI_TOOLS:
             return False, [], f"Outil '{tool_name}' non autorisé dans Sentinel AI. Outils permis: {list(PERMITTED_KALI_TOOLS.keys())}"
 
         tool_meta = PERMITTED_KALI_TOOLS[tool_name]
-        disallowed = tool_meta.get("disallowed_flags", [])
+        disallowed = list(tool_meta.get("disallowed_flags", []))
+        if not allow_pentest_flags:
+            disallowed += list(tool_meta.get("pentest_only_flags", []))
 
         clean_args = []
         for arg in args:
@@ -451,7 +480,22 @@ class KaliMCPConnector:
 
         tool_meta = PERMITTED_KALI_TOOLS[tool_name_clean]
         raw_args = custom_args if custom_args is not None else list(tool_meta["default_args"])
-        ok_args, sanitized_args, args_reason = self.sanitize_arguments(tool_name_clean, raw_args)
+
+        # The Guardian is the only authority on whether a pentest-only flag may run: it checks the
+        # written mandate and the scope, and journals the decision. The connector then executes
+        # exactly what was approved.
+        ok_call, call_reason = guardian.validate_tool_call("execute_kali_security_tool", {
+            "tool_name": tool_name_clean,
+            "target": target,
+            "custom_args": raw_args,
+        })
+        if not ok_call:
+            log_event("KALI_REQUEST_BLOCKED", "HIGH", "KALI_MCP",
+                      f"Demande rejetée par le Guardian pour {tool_name_clean} sur {target}: {call_reason}")
+            return {"success": False, "status": "blocked_by_guardian", "error": call_reason}
+
+        ok_args, sanitized_args, args_reason = self.sanitize_arguments(
+            tool_name_clean, raw_args, allow_pentest_flags=True)
         if not ok_args:
             log_event("KALI_ARGS_REJECTED", "HIGH", "KALI_MCP", f"Arguments rejetés pour {tool_name_clean}: {args_reason}")
             return {"success": False, "status": "args_rejected", "error": args_reason}

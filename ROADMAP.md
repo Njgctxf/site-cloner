@@ -74,6 +74,27 @@ d'analyse, pas de copie à revendre : on ne vend sur la plateforme que des créa
 - [ ] Rapport de fidélité clone/original
 - [ ] Découper `cloner.py` en modules, ajouter des tests, mettre le README à jour
 
+## Sentinel — autorisation par mandat
+
+Modèle retenu : une action offensive n'existe que si une autorisation écrite la couvre **avant**
+exécution ; la surveillance sert de preuve, pas de garde-fou.
+
+- [x] Mandats (`security/sentinel/mandates.py`) : client, référence de contrat, périmètre
+      domaine/CIDR, fenêtre de validité, classification `audit`/`pentest`, approbateur, révocation
+- [x] Refus en amont dans le Gardien : `validate_target(require_mandate=True)`,
+      `validate_offensive_action()`, et catégories Kali `exploit`/`post_exploit`/`credential`
+- [x] Arsenal élargi mais conditionné : `searchsploit` (catégorie exploit), options
+      `pentest_only_flags` (nmap `--script=exploit*`, sqlmap `--dump`/`--file-read`/`--os-shell`,
+      nikto `-evasion`, gobuster `--wildcard`, dnsrecon `axfr`) — interdites sans mandat pentest
+- [x] Journal inaltérable : chaîne de hachage, `verify_journal()` localise la ligne falsifiée
+- [x] API admin : création, liste, révocation, journal + intégrité
+- [x] Tests de non-contournement : aucune variable d'environnement ne désactive le contrôle, un
+      mandat seul n'autorise jamais une cible hors périmètre ordinaire
+- [ ] Conditionner les campagnes PentAGI au mandat (aujourd'hui : contrôle de périmètre seul)
+- [ ] Panneau admin « Mandats & Journal » : compte à rebours d'expiration, révocation en un clic,
+      badge d'intégrité de la chaîne, flux des refus
+- [ ] Export append-only du journal hors de la machine (S3 WORM ou équivalent)
+
 ## V3 — en dernier
 - [ ] **Éditeur visuel / de code** (édition dans l'aperçu, export) — repoussé volontairement en V3
 - [ ] Export vers React / Next.js

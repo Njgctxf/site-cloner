@@ -226,5 +226,97 @@ class GuardianEnforcementTests(unittest.TestCase):
                 os.environ.pop(name, None)
 
 
+class ArsenalGatingTests(unittest.TestCase):
+    """Exploitation flags stay locked until an active pentest mandate covers the target."""
+
+    TARGET = "https://innotech-lab.local"
+
+    def setUp(self):
+        guardian.reset_kill_switch()
+
+    def _call(self, tool, extra_args):
+        return guardian.validate_tool_call("execute_kali_security_tool", {
+            "tool_name": tool,
+            "target": self.TARGET,
+            "custom_args": list(extra_args),
+        })
+
+    def _mandate(self, classification):
+        return mandates.create_mandate(
+            client_name="Lab", scope=["innotech-lab.local"], classification=classification,
+            starts_at=time.time() - 60, expires_at=time.time() + 3600, approved_by="owner")
+
+    def test_assessment_flags_still_work_without_mandate(self):
+        ok, reason = self._call("nmap", ["-sV", "--version-light"])
+        self.assertTrue(ok, reason)
+
+    def test_exploit_script_refused_without_mandate(self):
+        ok, reason = self._call("nmap", ["--script=exploit"])
+        self.assertFalse(ok)
+        self.assertIn("mandat pentest", reason)
+
+    def test_exploit_script_allowed_with_pentest_mandate(self):
+        mandate = self._mandate(mandates.CLASS_PENTEST)
+        try:
+            ok, reason = self._call("nmap", ["--script=exploit"])
+            self.assertTrue(ok, reason)
+        finally:
+            mandates.revoke_mandate(mandate["id"], "test-teardown")
+
+    def test_audit_mandate_never_unlocks_exploitation(self):
+        mandate = self._mandate(mandates.CLASS_AUDIT)
+        try:
+            ok, reason = self._call("nmap", ["--script=exploit"])
+            self.assertFalse(ok)
+            self.assertIn("mandat pentest", reason)
+        finally:
+            mandates.revoke_mandate(mandate["id"], "test-teardown")
+
+    def test_sqlmap_dump_requires_mandate(self):
+        ok, reason = self._call("sqlmap", ["--dump"])
+        self.assertFalse(ok)
+        self.assertIn("mandat pentest", reason)
+
+        mandate = self._mandate(mandates.CLASS_PENTEST)
+        try:
+            ok, reason = self._call("sqlmap", ["--dump"])
+            self.assertTrue(ok, reason)
+        finally:
+            mandates.revoke_mandate(mandate["id"], "test-teardown")
+
+    def test_forever_forbidden_flag_stays_forbidden_even_with_mandate(self):
+        mandate = self._mandate(mandates.CLASS_PENTEST)
+        try:
+            ok, reason = self._call("sqlmap", ["--os-pwn"])
+            self.assertFalse(ok)
+            self.assertIn("interdite", reason)
+        finally:
+            mandates.revoke_mandate(mandate["id"], "test-teardown")
+
+    def test_exploit_category_tool_requires_mandate(self):
+        ok, reason = self._call("searchsploit", ["wordpress"])
+        self.assertFalse(ok)
+        self.assertIn("Action offensive refusée", reason)
+
+        mandate = self._mandate(mandates.CLASS_PENTEST)
+        try:
+            ok, reason = self._call("searchsploit", ["wordpress"])
+            self.assertTrue(ok, reason)
+        finally:
+            mandates.revoke_mandate(mandate["id"], "test-teardown")
+
+    def test_validate_target_can_require_a_mandate(self):
+        ok, reason = guardian.validate_target(self.TARGET, require_mandate=True)
+        self.assertFalse(ok)
+        self.assertIn("Action offensive refusée", reason)
+
+        mandate = self._mandate(mandates.CLASS_PENTEST)
+        try:
+            ok, reason = guardian.validate_target(self.TARGET, require_mandate=True)
+            self.assertTrue(ok, reason)
+        finally:
+            mandates.revoke_mandate(mandate["id"], "test-teardown")
+
+
 if __name__ == "__main__":
     unittest.main()
