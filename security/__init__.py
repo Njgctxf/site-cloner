@@ -2059,6 +2059,61 @@ def security_admin_plans_assign_api():
         return jsonify({"error": str(exc)}), 400
 
 
+@bp.route("/api/sentinel/mandates", methods=["GET"])
+@admin_owner_required
+def sentinel_mandates_list():
+    """Written authorisations. An offensive action without one is refused before it runs."""
+    from .sentinel.mandates import list_mandates
+    return jsonify({"mandates": list_mandates()})
+
+
+@bp.route("/api/sentinel/mandates", methods=["POST"])
+@admin_owner_required
+def sentinel_mandates_create():
+    import time as _time
+    from .sentinel.mandates import create_mandate
+
+    data = request.get_json(silent=True) or {}
+    try:
+        mandate = create_mandate(
+            client_name=data.get("client_name", ""),
+            scope=data.get("scope") or [],
+            classification=data.get("classification", "audit"),
+            starts_at=data.get("starts_at") or _time.time(),
+            expires_at=data.get("expires_at"),
+            approved_by=(data.get("approved_by") or "").strip() or "admin (session)",
+            reference=data.get("reference", ""),
+            notes=data.get("notes", ""),
+        )
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify({"mandate": mandate}), 201
+
+
+@bp.route("/api/sentinel/mandates/<mandate_id>/revoke", methods=["POST"])
+@admin_owner_required
+def sentinel_mandates_revoke(mandate_id):
+    from .sentinel.mandates import revoke_mandate
+
+    data = request.get_json(silent=True) or {}
+    if not revoke_mandate(mandate_id, data.get("revoked_by") or "admin (session)"):
+        return jsonify({"error": "Mandat introuvable ou déjà révoqué."}), 404
+    return jsonify({"status": "revoked"})
+
+
+@bp.route("/api/sentinel/mandates/journal", methods=["GET"])
+@admin_owner_required
+def sentinel_mandates_journal():
+    """Every allow/deny decision, newest first, with the integrity state of the hash chain."""
+    from .sentinel.mandates import journal, verify_journal
+
+    try:
+        limit = int(request.args.get("limit", 200))
+    except (TypeError, ValueError):
+        limit = 200
+    return jsonify({"entries": journal(limit), "integrity": verify_journal()})
+
+
 @bp.route("/api/sentinel/self-audit/auth", methods=["GET"])
 def sentinel_self_audit_auth():
     """Defensive self-audit of THIS application's authentication.

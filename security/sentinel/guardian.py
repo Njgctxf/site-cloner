@@ -21,6 +21,11 @@ FORBIDDEN_DESTRUCTIVE_PATTERNS = [
 class SecurityViolation(Exception):
     pass
 
+
+# Kali tool categories that are exploitation, not assessment. A tool in one of these categories
+# needs a written 'pentest' mandate covering the target, in addition to the ordinary scope check.
+OFFENSIVE_KALI_CATEGORIES = {"exploit", "post_exploit", "credential"}
+
 class SentinelGuardian:
     """
     Enforces deterministic boundaries around the Sentinel AI agent.
@@ -84,6 +89,30 @@ class SentinelGuardian:
 
         return True, f"Cible validée et autorisée par le Guardian ({auth_msg})."
 
+    def validate_offensive_action(self, target: str, classification: str = "pentest",
+                                  tool: str = "", actor: str = "") -> Tuple[bool, str]:
+        """Gate for any offensive action: exploitation, post-exploitation, credential testing.
+
+        Two independent conditions, both required:
+          1. a written mandate covers this target for this class, right now (mandates.py);
+          2. the target still passes the ordinary scope check (ownership / lab / enterprise mandate).
+
+        Condition 1 is the record that the action was authorised; nothing disables it, and every
+        decision (allowed or refused) is appended to the hash-chained journal.
+        """
+        if self._kill_switch_active:
+            return False, "Opération bloquée : le Kill-Switch de sécurité est actif."
+        from .mandates import require_mandate
+        allowed, reason, _mandate = require_mandate(
+            target, classification=classification, action=f"offensive:{tool or 'action'}",
+            tool=tool, actor=actor)
+        if not allowed:
+            return False, f"Action offensive refusée : {reason}"
+        ok_scope, scope_reason = self.validate_target(target, test_type=classification)
+        if not ok_scope:
+            return False, f"Action offensive refusée : {scope_reason}"
+        return True, f"Action offensive autorisée par {reason} ; {scope_reason}"
+
     def validate_tool_call(self, tool_name: str, arguments: Dict[str, Any]) -> Tuple[bool, str]:
         """
         Deep-inspects tool arguments to prevent harmful, destructive, or weaponized actions.
@@ -96,6 +125,12 @@ class SentinelGuardian:
         for pat in FORBIDDEN_DESTRUCTIVE_PATTERNS:
             if pat.search(args_str):
                 log_event("SENTINEL_GUARD_VIOLATION", "HIGH", "GUARDIAN", f"Tentative d'exécution d'une commande destructrice bloquée : {pat.pattern}")
+                try:
+                    from .mandates import record_decision
+                    record_decision(action="guardian.block", tool=tool_name, allowed=False,
+                                    reason=f"Motif destructeur interdit ({pat.pattern[:40]})", actor="guardian")
+                except Exception:
+                    pass
                 return False, f"Action rejetée par le Guardian : Détection d'un motif destructeur interdit ({pat.pattern[:30]})."
 
         # Specific Kali Linux MCP Tool Verification
@@ -111,6 +146,14 @@ class SentinelGuardian:
             ok_target, reason_target = self.validate_target(target, test_type="kali_audit")
             if not ok_target:
                 return False, f"Cible non autorisée pour l'audit Kali : {reason_target}"
+
+            # Exploitation / post-exploitation / credential tools are not assessment: they need a
+            # written 'pentest' mandate, not just a scope entry for the target.
+            category = (PERMITTED_KALI_TOOLS.get(kali_tool) or {}).get("category", "")
+            if category in OFFENSIVE_KALI_CATEGORIES:
+                ok_off, reason_off = self.validate_offensive_action(target, "pentest", tool=kali_tool)
+                if not ok_off:
+                    return False, reason_off
 
             custom_args = arguments.get("custom_args") or arguments.get("arguments") or []
             if isinstance(custom_args, list):
