@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  tests:
+    name: Unit tests (Python 3.13)
+    runs-on: ubuntu-latest
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      SENTINEL_DATA_DIR: ${{ runner.temp }}/sentinel-data
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      # Regression guard for the biggest repository-hygiene bug so far:
+      # cloned sites and runtime state must never be committed again.
+      - name: Guard — runtime artifacts must not be tracked
+        run: |
+          fail=0
+          for d in cloned_sites data security/sentinel/tools_bin; do
+            if [ -n "$(git ls-files "$d")" ]; then
+              echo "::error::$d/ is tracked in git — run: git rm -r --cached $d"
+              fail=1
+            fi
+          done
+          exit $fail
+
+      - name: Run tests
+        run: python -m unittest discover -s . -p "test_*.py" -v

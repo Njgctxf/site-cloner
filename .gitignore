@@ -3,8 +3,18 @@ __pycache__/
 *.zip
 .env
 .venv
-cloned_sites/**/_edited/_backup/
+venv/
 
+# Runtime artifacts — never commit
+cloned_sites/
+projets/
 data/
 security/sentinel/tools_bin/
+*.db
+*.sqlite
+*.sqlite3
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
 .claude/

@@ -1,12 +1,14 @@
-flask
-requests
-beautifulsoup4
-lxml
-urllib3
-gunicorn
-playwright
-curl_cffi
-stripe
-mcp
-cryptography
-semgrep
+# Pinned to the versions this code was developed and tested against.
+# Update deliberately: bump, run `python -m unittest discover -p "test_*.py"`, then commit.
+flask==3.1.3
+requests==2.34.2
+beautifulsoup4==4.15.0
+lxml==6.1.3
+urllib3==2.8.0
+gunicorn==26.2.0
+playwright==1.64.0
+curl_cffi==0.17.0
+stripe==16.0.1
+mcp==1.29.0
+cryptography==50.0.2
+semgrep==1.184.0
