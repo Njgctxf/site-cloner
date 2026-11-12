@@ -69,6 +69,13 @@
     .toast { position:fixed; top:66px; left:50%; transform:translateX(-50%); background:var(--panel); border:1px solid var(--border); border-radius:8px;
              padding:8px 14px; font-size:13px; z-index:50; opacity:0; transition:opacity .2s; pointer-events:none; }
     .toast.on { opacity:1; }
+    .q { width:100%; background:#0b0d14; border:1px solid var(--border); border-radius:8px; padding:7px 10px; font-size:12.5px; margin-bottom:8px; }
+    .stylegrid { display:grid; grid-template-columns:1fr 1fr; gap:8px 10px; }
+    .stylegrid label { margin:0 !important; font-size:11px; text-transform:uppercase; letter-spacing:.04em; }
+    .stylegrid input[type=color] { width:100%; height:30px; padding:2px; background:#0b0d14; border:1px solid var(--border); border-radius:6px; }
+    .stylegrid input[type=text], .stylegrid select { width:100%; background:#0b0d14; border:1px solid var(--border); border-radius:6px; padding:6px 8px; font-size:12.5px; }
+    .libitem { display:flex; align-items:center; gap:8px; padding:6px 8px; border:1px solid var(--border); border-radius:7px; margin-top:6px; font-size:12.5px; }
+    .libitem span { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     @media (max-width:1100px) { aside { width:330px; } .top .hide-s { display:none; } }
   </style>
   <link rel="stylesheet" href="/__sc/static/ui.css">
@@ -87,13 +94,15 @@
     </div>
     <span class="sp"></span>
     <span class="status" id="status"></span>
-    <button class="btn" id="undo" disabled title="Annuler la dernière modification">↶</button>
+    <button class="btn" id="undo" disabled title="Annuler (Ctrl+Z)">↶</button>
+    <button class="btn" id="redo" disabled title="Rétablir (Ctrl+Shift+Z)">↷</button>
     <button class="btn hide-s" id="undoSave" title="Revenir à la sauvegarde précédente">Restaurer la version précédente</button>
-    <button class="btn primary" id="save" disabled>Enregistrer</button>
+    <button class="btn primary" id="save" disabled title="Enregistrer (Ctrl+S)">Enregistrer</button>
   </div>
   <main>
     <div class="stage"><div class="frame" id="frame"><iframe id="view" title="Page inspectée"></iframe></div><div class="loading" id="loading">Chargement de la page…</div></div>
     <aside>
+      <div style="padding:10px 10px 0"><input class="q" id="q" placeholder="Rechercher un élément…" autocomplete="off"></div>
       <div class="tree" id="tree"><p class="empty">Analyse de la page…</p></div>
       <div class="props" id="props"></div>
     </aside>
@@ -107,7 +116,9 @@ const API = `/__sc/api/studio/${SITE}/inspect`;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm = p => (p || '/').replace(/\/index\.html?$/i, '/').replace(/(.)\/+$/, '$1') || '/';
-let base = '', tree = null, byId = {}, ops = [], savedOps = '[]', undoStack = [], selected = null, frameReady = false;
+let base = '', tree = null, byId = {}, ops = [], savedOps = '[]', undoStack = [], redoStack = [], selected = null, frameReady = false;
+let computedCss = {}, q = '', captured = null;
+const LIB = `/__sc/api/studio/${SITE}/library`;
 const ICON = {heading:'H', text:'T', image:'IMG', video:'VID', '3d':'3D', embed:'EMB', link:'LNK', button:'BTN', form:'FRM'};
 const TYPE = {heading:'Titre', text:'Texte', image:'Image', video:'Vidéo', '3d':'Élément 3D', embed:'Intégration', link:'Lien', button:'Bouton', form:'Formulaire'};
 
@@ -118,7 +129,7 @@ function refreshStatus() {
   const d = dirty();
   $('status').textContent = d ? `${ops.length} modification(s) · non enregistré` : (ops.length ? `${ops.length} modification(s) enregistrée(s)` : 'Aucune modification');
   $('status').classList.toggle('dirty', d);
-  $('save').disabled = !d; $('undo').disabled = !undoStack.length;
+  $('save').disabled = !d; $('undo').disabled = !undoStack.length; $('redo').disabled = !redoStack.length;
 }
 
 // ---------- page loading ----------
@@ -152,6 +163,18 @@ addEventListener('message', ev => {
   }
   if (m.type === 'hover') markHover(m.id);
   if (m.type === 'select') selectId(m.id, true);
+  if (m.type === 'edit') {
+    setOp({act: 'text', sel: m.sel, value: m.value});
+    const f = $('fText'); if (f && selected && selected.sel === m.sel) f.value = m.value;
+  }
+  if (m.type === 'computed') {
+    computedCss[m.id] = m.css || {};
+    if (selected && selected.id === m.id && !$('props').contains(document.activeElement)) renderProps();
+  }
+  if (m.type === 'captured') {
+    if (captured && captured.id === m.id) captured.resolve(m.html);
+    captured = null;
+  }
 });
 
 // ---------- tree ----------
@@ -174,7 +197,23 @@ function renderTree() {
     el.onclick = e => { if (e.target.classList.contains('chev')) { el.parentElement.classList.toggle('closed'); return; } selectId(+el.dataset.id, false); };
   });
   if (selected && byId[selected.id]) markSelected(selected.id);
+  applyFilter();
 }
+function applyFilter() {
+  const query = q.trim().toLowerCase();
+  if (!query) { $('tree').querySelectorAll('.blk, .row').forEach(e => e.style.display = ''); return; }
+  $('tree').querySelectorAll('.blk').forEach(blk => {
+    const head = blk.querySelector('.head');
+    const blockHit = (head ? head.textContent : '').toLowerCase().includes(query);
+    let any = blockHit;
+    blk.querySelectorAll('.row').forEach(r => {
+      const hit = blockHit || (r.textContent || '').toLowerCase().includes(query);
+      r.style.display = hit ? '' : 'none'; any = any || hit;
+    });
+    blk.style.display = any ? '' : 'none';
+  });
+}
+$('q').addEventListener('input', () => { q = $('q').value; applyFilter(); });
 function markHover(id) { $('tree').querySelectorAll('.hov').forEach(e => e.classList.remove('hov')); const r = $('tree').querySelector(`[data-id="${id}"]`); if (r) r.classList.add('hov'); }
 function markSelected(id) {
   $('tree').querySelectorAll('.sel').forEach(e => e.classList.remove('sel'));
@@ -183,12 +222,14 @@ function markSelected(id) {
 }
 function selectId(id, fromPage) {
   const it = byId[id]; if (!it) return;
-  selected = it; markSelected(id); if (!fromPage) send({type: 'select', id}); renderProps();
+  selected = it; markSelected(id); if (!fromPage) send({type: 'select', id});
+  send({type: 'computed', id});
+  renderProps();
 }
 
 // ---------- edits ----------
 function setOp(op, opts = {}) {
-  undoStack.push(JSON.stringify(ops));
+  undoStack.push(JSON.stringify(ops)); redoStack = [];
   ops = ops.filter(o => !(o.sel === op.sel && o.act === op.act));
   if (!opts.remove) ops.push(op);
   send({type: 'apply', ops, rebuild: !!opts.rebuild});
@@ -198,8 +239,17 @@ function setOp(op, opts = {}) {
 $('undo').onclick = () => {
   if (!undoStack.length) return;
   const prev = JSON.parse(undoStack.pop());
-  const structural = ops.some(o => ['hide', 'dup', 'embed'].includes(o.act) && !prev.some(p => p.sel === o.sel && p.act === o.act));
+  redoStack.push(JSON.stringify(ops));
+  const structural = ops.some(o => ['hide', 'dup', 'embed', 'move', 'insert'].includes(o.act) && !prev.some(p => p.sel === o.sel && p.act === o.act));
   ops = prev; refreshStatus(); renderTree();
+  if (structural) reloadFrame(); else send({type: 'apply', ops});
+};
+$('redo').onclick = () => {
+  if (!redoStack.length) return;
+  undoStack.push(JSON.stringify(ops));
+  ops = JSON.parse(redoStack.pop());
+  const structural = ops.some(o => ['hide', 'dup', 'embed', 'move', 'insert'].includes(o.act));
+  refreshStatus(); renderTree();
   if (structural) reloadFrame(); else send({type: 'apply', ops});
 };
 $('save').onclick = async () => {
@@ -261,8 +311,43 @@ function renderProps() {
       <input type="text" id="fEmbed" placeholder="https://my.spline.design/…" value="">
       <div class="acts"><button class="btn primary" id="fEmbedApply">Remplacer</button><button class="btn" id="fEmbedVideo">…par une vidéo</button><button class="btn" id="fEmbedImg">…par une image</button>${emb ? '<button class="btn" id="fEmbedReset">Rétablir la 3D d\'origine</button>' : ''}</div>`;
   }
+  // --- appearance (colours, typography, spacing) ---
+  const styleOp = opFor(it.sel, 'style');
+  const merged = Object.assign({}, computedCss[it.id] || {}, styleOp ? styleOp.css : {});
+  const rgbToHex = v => {
+    const m = String(v || '').match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/i);
+    if (m) return '#' + [1, 2, 3].map(i => (+m[i]).toString(16).padStart(2, '0')).join('');
+    return /^#[0-9a-f]{6}$/i.test(String(v || '')) ? String(v) : '#000000';
+  };
+  const selOpts = (prop, list) => list.map(([v, l]) => `<option value="${v}"${String(merged[prop] || '') === v ? ' selected' : ''}>${l}</option>`).join('');
+  h += `<div style="margin-top:16px;border-top:1px solid var(--border);padding-top:12px">
+    <label style="margin-top:0">Apparence</label>
+    <div class="stylegrid">
+      <div><label>Couleur</label><input type="color" data-style="color" value="${rgbToHex(merged['color'])}"></div>
+      <div><label>Fond</label><input type="color" data-style="background-color" value="${rgbToHex(merged['background-color'])}"></div>
+      <div><label>Taille</label><input type="text" data-style="font-size" value="${esc(merged['font-size'] || '')}" placeholder="16px"></div>
+      <div><label>Graisse</label><select data-style="font-weight">${selOpts('font-weight', [['', '—'], ['300', '300'], ['400', '400'], ['500', '500'], ['600', '600'], ['700', '700'], ['800', '800']])}</select></div>
+      <div><label>Alignement</label><select data-style="text-align">${selOpts('text-align', [['', '—'], ['left', 'gauche'], ['center', 'centre'], ['right', 'droite'], ['justify', 'justifié']])}</select></div>
+      <div><label>Marge haut</label><input type="text" data-style="margin-top" value="${esc(merged['margin-top'] || '')}" placeholder="0px"></div>
+      <div><label>Marge bas</label><input type="text" data-style="margin-bottom" value="${esc(merged['margin-bottom'] || '')}" placeholder="0px"></div>
+      <div><label>Padding haut</label><input type="text" data-style="padding-top" value="${esc(merged['padding-top'] || '')}" placeholder="0px"></div>
+      <div><label>Padding bas</label><input type="text" data-style="padding-bottom" value="${esc(merged['padding-bottom'] || '')}" placeholder="0px"></div>
+      <div><label>Rayon</label><input type="text" data-style="border-radius" value="${esc(merged['border-radius'] || '')}" placeholder="8px"></div>
+      <div><label>Opacité</label><input type="text" data-style="opacity" value="${esc(merged['opacity'] || '')}" placeholder="1"></div>
+    </div>
+    <div class="acts"><button class="btn danger" id="fStyleReset"${styleOp ? '' : ' disabled'}>Réinitialiser l'apparence</button></div>
+  </div>`;
+  const isBlock = it.type === 'block';
+  if (isBlock) {
+    h += `<div style="margin-top:14px;border-top:1px solid var(--border);padding-top:12px">
+      <label style="margin-top:0">Bloc</label>
+      <div class="acts"><button class="btn" id="fSaveBlock">Enregistrer ce bloc</button><button class="btn" id="fInsertSection">Insérer une section…</button></div>
+      <div id="libList"></div></div>`;
+  }
   const hidden = !!opFor(it.sel, 'hide'), dup = !!opFor(it.sel, 'dup');
   h += `<div class="acts" style="margin-top:16px;border-top:1px solid var(--border);padding-top:12px">
+    <button class="btn" id="fUp">↑ Monter</button>
+    <button class="btn" id="fDown">↓ Descendre</button>
     <button class="btn" id="fHide">${hidden ? 'Réafficher' : 'Masquer'}</button>
     ${['block', 'image', 'button', 'link', 'heading', 'text'].includes(it.type) ? `<button class="btn" id="fDup">${dup ? 'Retirer le doublon' : 'Dupliquer'}</button>` : ''}
     ${editedSel(it.sel) ? '<button class="btn danger" id="fReset">Tout annuler sur cet élément</button>' : ''}</div>`;
@@ -295,6 +380,75 @@ function renderProps() {
   on('fHide', 'click', () => { setOp({act: 'hide', sel: it.sel}, {remove: hidden, reload: hidden}); renderProps(); });
   on('fDup', 'click', () => { setOp({act: 'dup', sel: it.sel}, {remove: dup, reload: dup, rebuild: !dup}); renderProps(); });
   on('fReset', 'click', () => { undoStack.push(JSON.stringify(ops)); ops = ops.filter(o => o.sel !== it.sel); refreshStatus(); reloadFrame(); renderProps(); });
+
+  // ---------- appearance controls ----------
+  let styleTmr = null;
+  P.querySelectorAll('[data-style]').forEach(inp => {
+    inp.addEventListener('input', () => {
+      clearTimeout(styleTmr);
+      styleTmr = setTimeout(() => {
+        const prop = inp.dataset.style, value = inp.value.trim();
+        const cur = opFor(it.sel, 'style');
+        const css = Object.assign({}, cur ? cur.css : {});
+        if (value) css[prop] = value; else delete css[prop];
+        if (Object.keys(css).length) setOp({act: 'style', sel: it.sel, css});
+        else setOp({act: 'style', sel: it.sel, css: {}}, {remove: true, reload: true});
+        const reset = $('fStyleReset'); if (reset) reset.disabled = false;
+      }, 220);
+    });
+  });
+  on('fStyleReset', 'click', () => { setOp({act: 'style', sel: it.sel, css: {}}, {remove: true, reload: true}); renderProps(); });
+
+  // ---------- reorder ----------
+  const moveBy = dir => {
+    const cur = opFor(it.sel, 'move');
+    const n = cur && cur.dir === dir ? (cur.n || 1) + 1 : 1;
+    setOp({act: 'move', sel: it.sel, dir, n});
+    renderProps();
+  };
+  on('fUp', 'click', () => moveBy('up'));
+  on('fDown', 'click', () => moveBy('down'));
+
+  // ---------- section library ----------
+  if (isBlock) {
+    on('fSaveBlock', 'click', async () => {
+      const html = await new Promise(res => {
+        captured = {id: it.id, resolve: res};
+        send({type: 'capture', id: it.id});
+        setTimeout(() => { if (captured && captured.id === it.id) { captured = null; res(null); } }, 2500);
+      });
+      if (!html) { toast('Capture du bloc impossible'); return; }
+      const name = prompt('Nom du bloc :', (it.kind || 'Section') + ' · ' + new Date().toLocaleDateString('fr-FR'));
+      if (!name) return;
+      const r = await fetch(LIB, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name, html, page: KEY})});
+      const d = await r.json();
+      toast(r.ok ? 'Bloc enregistré' : (d.error || 'Impossible'));
+      loadLibrary();
+    });
+    on('fInsertSection', 'click', () => loadLibrary());
+  }
+}
+
+async function loadLibrary() {
+  const box = $('libList'); if (!box || !selected) return;
+  const target = selected;
+  box.innerHTML = '<div class="note">Chargement…</div>';
+  const d = await (await fetch(LIB)).json();
+  if (!d.items || !d.items.length) { box.innerHTML = '<div class="note">Aucun bloc enregistré pour ce site.</div>'; return; }
+  box.innerHTML = d.items.map(i => `<div class="libitem"><span title="${esc(i.name)}">${esc(i.name)}</span>
+    <button class="btn" data-lib="${esc(i.id)}">Insérer</button>
+    <button class="btn danger" data-libdel="${esc(i.id)}" title="Supprimer">✕</button></div>`).join('');
+  box.querySelectorAll('[data-lib]').forEach(b => b.onclick = async () => {
+    const r = await (await fetch(`${LIB}/${encodeURIComponent(b.dataset.lib)}`)).json();
+    if (!r.item) { toast('Bloc introuvable'); return; }
+    setOp({act: 'insert', sel: target.sel, html: r.item.html});
+    toast('Section insérée');
+  });
+  box.querySelectorAll('[data-libdel]').forEach(b => b.onclick = async () => {
+    if (!await UI.confirm('Supprimer ce bloc de la bibliothèque ?', {ok: 'Supprimer'})) return;
+    await fetch(`${LIB}/${encodeURIComponent(b.dataset.libdel)}`, {method: 'DELETE'});
+    loadLibrary();
+  });
 }
 
 // ---------- toolbar ----------
@@ -307,6 +461,15 @@ $('mode').querySelectorAll('button').forEach(b => b.onclick = () => {
   send({type: 'mode', select: b.dataset.m === 'select'});
 });
 $('frame').style.width = '100%';
+document.addEventListener('keydown', e => {
+  const mod = e.ctrlKey || e.metaKey;
+  const k = (e.key || '').toLowerCase();
+  if (mod && k === 's') { e.preventDefault(); if (!$('save').disabled) $('save').click(); }
+  else if (mod && !e.shiftKey && k === 'z') { e.preventDefault(); $('undo').click(); }
+  else if (mod && ((e.shiftKey && k === 'z') || k === 'y')) { e.preventDefault(); $('redo').click(); }
+  else if (e.key === 'Escape') { selected = null; markSelected(-1); $('props').classList.remove('open'); }
+  else if (e.key === '/' && document.activeElement !== $('q')) { e.preventDefault(); $('q').focus(); }
+});
 addEventListener('beforeunload', e => { if (dirty()) { e.preventDefault(); e.returnValue = ''; } });
 openPage(KEY);
 </script>

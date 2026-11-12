@@ -12,10 +12,25 @@
  *   {act: "hide",  sel}                 hide the element
  *   {act: "dup",   sel}                 duplicate the element right after itself
  *   {act: "embed", sel, html}           replace the element by other markup (iframe, video, image)
+ *   {act: "style", sel, css}            inline styles applied with !important ("" css clears them)
+ *   {act: "move",  sel, dir}            move the element among its siblings: "up" | "down"
+ *   {act: "insert", sel, html}          insert markup right after the element
  */
 (() => {
   if (window.__scOverrides) return;
   const SC = window.__scOverrides = {};
+
+  // A style operation may only touch presentation, never layout-breaking or script-bearing values.
+  const SAFE_PROP = /^(color|background|background-color|background-image|background-position|background-size|font-family|font-size|font-weight|font-style|line-height|letter-spacing|text-align|text-transform|text-decoration|text-shadow|padding|padding-top|padding-right|padding-bottom|padding-left|margin|margin-top|margin-right|margin-bottom|margin-left|border|border-radius|border-color|border-width|border-style|box-shadow|opacity|display|gap|justify-content|align-items|flex-direction|max-width|min-height|height|width)$/;
+  const cleanCss = css => {
+    const out = {};
+    for (const k of Object.keys(css || {})) {
+      if (!SAFE_PROP.test(k)) continue;
+      const v = String(css[k] == null ? "" : css[k]).slice(0, 200).replace(/[;{}]/g, "").trim();
+      if (v) out[k] = v;
+    }
+    return out;
+  };
 
   const norm = p => (p || "/").replace(/\/index\.html?$/i, "/").replace(/(.)\/+$/, "$1") || "/";
   SC.norm = norm;
@@ -80,6 +95,38 @@
         box.style.cssText = `width:${Math.max(r.width, 1)}px;max-width:100%;height:${Math.max(r.height, 240)}px;position:relative;`;
         box.innerHTML = op.html;
         el.style.setProperty("display", "none", "important");
+        el.after(box);
+        break;
+      }
+      case "style": {
+        const css = cleanCss(op.css);
+        const props = Object.keys(css);
+        if (!props.length) { el.removeAttribute("data-sc-styled"); break; }
+        for (const k of props) el.style.setProperty(k, css[k], "important");
+        el.setAttribute("data-sc-styled", "");
+        break;
+      }
+      case "move": {
+        const dir = op.dir === "up" ? "up" : "down";
+        const n = Math.max(1, Math.min(50, parseInt(op.n, 10) || 1));
+        const applied = String(el.getAttribute("data-sc-moved") || "").split(":");
+        // same direction: only the extra steps are performed, so a re-apply never overshoots
+        let steps = n;
+        if (applied[0] === dir) steps = n - (parseInt(applied[1], 10) || 0);
+        for (let i = 0; i < steps; i++) {
+          const sib = dir === "up" ? el.previousElementSibling : el.nextElementSibling;
+          if (!sib) break;
+          if (dir === "up") sib.before(el); else sib.after(el);
+        }
+        el.setAttribute("data-sc-moved", dir + ":" + n);
+        break;
+      }
+      case "insert": {
+        const next = el.nextElementSibling;
+        if (next && next.hasAttribute("data-sc-insert")) { if (next.__scHtml === op.html) break; next.remove(); }
+        const box = document.createElement("div");
+        box.setAttribute("data-sc-insert", ""); box.__scHtml = op.html;
+        box.innerHTML = op.html;
         el.after(box);
         break;
       }

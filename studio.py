@@ -15,6 +15,7 @@ import shutil
 import threading
 import time
 import urllib.parse
+import uuid
 import zipfile
 from collections import Counter
 from html import unescape
@@ -805,7 +806,20 @@ def clean_code(site_id):
 # ---------------------------------------------------------------- inspector (component tree + live edits)
 
 OVERRIDE_TAG = '<script src="/_edited/overrides.js" data-sc-overrides></script>'
-OP_ACTS = {"text", "img", "video", "link", "src", "hide", "dup", "embed"}
+OP_ACTS = {"text", "img", "video", "link", "src", "hide", "dup", "embed", "style", "move", "insert"}
+# Presentation-only CSS properties the inspector may set, and a value shape that cannot break out of
+# the declaration or smuggle a script-bearing value.
+SAFE_CSS_PROPS = {
+    "color", "background", "background-color", "background-image", "background-position", "background-size",
+    "font-family", "font-size", "font-weight", "font-style", "line-height", "letter-spacing",
+    "text-align", "text-transform", "text-decoration", "text-shadow",
+    "padding", "padding-top", "padding-right", "padding-bottom", "padding-left",
+    "margin", "margin-top", "margin-right", "margin-bottom", "margin-left",
+    "border", "border-radius", "border-color", "border-width", "border-style",
+    "box-shadow", "opacity", "display", "gap", "justify-content", "align-items",
+    "flex-direction", "max-width", "min-height", "height", "width",
+}
+CSS_VALUE_RE = re.compile(r"^[^;{}]{1,200}$")
 UPLOAD_EXT = {"img": {".png", ".jpg", ".jpeg", ".webp", ".avif", ".gif", ".svg"},
               "video": {".mp4", ".webm", ".mov"},
               "model": {".glb", ".gltf", ".usdz", ".fbx", ".obj"}}
@@ -866,9 +880,35 @@ def _clean_ops(ops):
         clean = {"act": op["act"], "sel": op["sel"][:600]}
         for k in ("value", "src", "href", "text", "html", "label"):
             if isinstance(op.get(k), str):
-                clean[k] = op[k][:20000]
+                clean[k] = op[k][:(200000 if k == "html" else 20000)]
+        if op["act"] == "style":
+            css = _clean_css(op.get("css"))
+            if not css:
+                continue  # an empty style operation is a reset, nothing to store
+            clean["css"] = css
+        if op["act"] == "move":
+            if op.get("dir") not in ("up", "down"):
+                continue
+            clean["dir"] = op["dir"]
+            try:
+                clean["n"] = max(1, min(20, int(op.get("n") or 1)))
+            except (TypeError, ValueError):
+                clean["n"] = 1
         out.append(clean)
     return out[:2000]
+
+
+def _clean_css(css):
+    out = {}
+    if not isinstance(css, dict):
+        return out
+    for prop, value in list(css.items())[:40]:
+        if prop not in SAFE_CSS_PROPS or not isinstance(value, str):
+            continue
+        value = value.strip()
+        if value and CSS_VALUE_RE.match(value):
+            out[prop] = value
+    return out
 
 
 @bp.route("/__sc/studio/<site_id>/inspect")
@@ -905,6 +945,67 @@ def inspect_save(site_id):
         data["pages"].pop(page, None)
     _save_ovr(site_dir, data)
     return jsonify({"ok": True, "count": len(ops)})
+
+
+def _library_file(site_dir):
+    return _studio_dir(site_dir) / "library" / "index.json"
+
+
+def _load_library(site_dir):
+    try:
+        data = json.loads(_library_file(site_dir).read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def _save_library(site_dir, items):
+    path = _library_file(site_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(items[:200], ensure_ascii=False), encoding="utf-8")
+
+
+@bp.route("/__sc/api/studio/<site_id>/library")
+def library_list(site_id):
+    site_dir = _site(site_id)
+    items = [{"id": i.get("id"), "name": i.get("name"), "created_at": i.get("created_at"),
+              "size": len(i.get("html") or "")} for i in _load_library(site_dir)]
+    return jsonify({"items": items})
+
+
+@bp.route("/__sc/api/studio/<site_id>/library", methods=["POST"])
+def library_add(site_id):
+    denied = _require_rea_access()
+    if denied:
+        return denied
+    site_dir = _site(site_id)
+    body = request.get_json(silent=True) or {}
+    html = body.get("html") if isinstance(body.get("html"), str) else ""
+    if not html.strip():
+        return jsonify({"error": "Bloc vide"}), 400
+    name = re.sub(r"\s+", " ", body.get("name") or "").strip()[:80] or "Bloc sans nom"
+    items = _load_library(site_dir)
+    entry = {"id": "lib_" + uuid.uuid4().hex[:10], "name": name, "html": html[:200000],
+             "created_at": int(time.time()), "page": (body.get("page") or "")[:300]}
+    items.insert(0, entry)
+    _save_library(site_dir, items)
+    return jsonify({"item": {"id": entry["id"], "name": entry["name"]}})
+
+
+@bp.route("/__sc/api/studio/<site_id>/library/<lib_id>", methods=["GET", "DELETE"])
+def library_item(site_id, lib_id):
+    site_dir = _site(site_id)
+    items = _load_library(site_dir)
+    item = next((i for i in items if i.get("id") == lib_id), None)
+    if not item:
+        return jsonify({"error": "Bloc introuvable"}), 404
+    if request.method == "DELETE":
+        denied = _require_rea_access()
+        if denied:
+            return denied
+        _save_library(site_dir, [i for i in items if i.get("id") != lib_id])
+        return jsonify({"ok": True})
+    return jsonify({"item": item})
 
 
 @bp.route("/__sc/api/studio/<site_id>/inspect/undo", methods=["POST"])

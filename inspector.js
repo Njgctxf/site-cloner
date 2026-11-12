@@ -54,6 +54,42 @@
   const reg = el => { let id = idOf.get(el); if (!id) { id = nextId++; idOf.set(el, id); } ids.set(id, el); return id; };
   const abs = u => { try { return new URL(u, location.href).href; } catch (e) { return u; } };
 
+  // ---------- inline text editing (double-click) ----------
+  let editing = null;
+  const EDITABLE = ["heading", "text", "button", "link"];
+  function startInline(el) {
+    if (editing) return;
+    editing = el;
+    el.__scOriginalHtml = el.innerHTML;
+    el.setAttribute("data-sc-editing", "");
+    el.setAttribute("contenteditable", "true");
+    el.focus();
+    try {
+      const range = document.createRange(); range.selectNodeContents(el);
+      const sel = getSelection(); sel.removeAllRanges(); sel.addRange(range);
+    } catch (e) {}
+  }
+  function finishInline(commit) {
+    const el = editing;
+    if (!el) return;
+    editing = null;
+    const value = txt(el);
+    el.removeAttribute("contenteditable");
+    el.removeAttribute("data-sc-editing");
+    if (commit) post({type: "edit", sel: selOf(el), value});
+    else if (el.__scOriginalHtml != null) el.innerHTML = el.__scOriginalHtml;
+  }
+
+  // the presentation values the property panel shows when an element is selected
+  const COMPUTED_PROPS = ["color", "background-color", "font-family", "font-size", "font-weight",
+    "line-height", "letter-spacing", "text-align", "padding-top", "padding-bottom", "padding-left",
+    "padding-right", "margin-top", "margin-bottom", "border-radius", "opacity", "box-shadow"];
+  function computed(el) {
+    const cs = getComputedStyle(el), out = {};
+    for (const p of COMPUTED_PROPS) out[p] = cs.getPropertyValue(p);
+    return out;
+  }
+
   // ---------- page blocks (same split as the Studio's section detection) ----------
   function blocks() {
     const vw = innerWidth;
@@ -159,11 +195,29 @@
     if (hit && (!hovered || hovered.el !== hit.el)) { hovered = {el: hit.el, label: labelFor(hit.el)}; relayout(); post({type: "hover", id: hit.id}); }
   }, true);
   const swallow = e => {
-    if (!selectMode || e.target.closest && e.target.closest("[data-sc-ui]")) return;
+    if (!selectMode || (editing && (e.target === editing || editing.contains(e.target)))) return;
+    if (e.target.closest && e.target.closest("[data-sc-ui]")) return;
     e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
     if (e.type === "click") { const hit = nearest(e.target); if (hit) { selected = {el: hit.el, label: labelFor(hit.el)}; relayout(); post({type: "select", id: hit.id}); } }
   };
   ["click", "mousedown", "mouseup", "pointerdown", "pointerup", "submit"].forEach(t => addEventListener(t, swallow, true));
+
+  addEventListener("dblclick", e => {
+    if (!selectMode) return;
+    const hit = nearest(e.target);
+    if (!hit) return;
+    const c = classify(hit.el);
+    if (!c || !EDITABLE.includes(c.type)) return;
+    e.preventDefault(); e.stopPropagation();
+    selected = {el: hit.el, label: c.label}; relayout();
+    startInline(hit.el);
+  }, true);
+  addEventListener("keydown", e => {
+    if (!editing) return;
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); finishInline(true); }
+    else if (e.key === "Escape") { e.preventDefault(); finishInline(false); }
+  }, true);
+  addEventListener("blur", e => { if (editing && e.target === editing) finishInline(true); }, true);
 
   addEventListener("message", ev => {
     const m = ev.data;
@@ -175,6 +229,14 @@
       relayout();
     }
     if (m.type === "mode") { selectMode = !!m.select; if (!selectMode) { hovered = null; relayout(); } }
+    if (m.type === "computed") {
+      const el = ids.get(m.id);
+      post({type: "computed", id: m.id, css: el ? computed(el) : {}});
+    }
+    if (m.type === "capture") {
+      const el = ids.get(m.id);
+      if (el) post({type: "captured", id: m.id, label: labelFor(el), html: el.outerHTML});
+    }
     if (m.type === "apply") {
       liveOps = m.ops || [];
       window.__SC_OVERRIDES = {pages: {[SC.norm(location.pathname)]: liveOps}};
