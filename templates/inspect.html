@@ -80,13 +80,72 @@
   </style>
   <link rel="stylesheet" href="/__sc/static/ui.css">
   <link rel="stylesheet" href="/__sc/static/tool.css">
+  <style>
+    /* ---------- Framer-like workspace ---------- */
+    :root {
+      --ed-bg:#0b0b0f; --ed-panel:#141419; --ed-panel2:#1c1c24; --ed-line:#26262f;
+      --ed-text:#e9e9f0; --ed-muted:#8c8c9c; --ed-accent:#7c6cff; --ed-accent-soft:rgba(124,108,255,.15);
+      --ed-canvas:#08080c;
+      /* remap the original palette so every existing component follows the theme */
+      --bg:var(--ed-bg); --panel:var(--ed-panel); --card:var(--ed-panel2); --border:var(--ed-line);
+      --text:var(--ed-text); --muted:var(--ed-muted); --accent:var(--ed-accent); --accent-soft:var(--ed-accent-soft);
+    }
+    html[data-theme="light"] {
+      --ed-bg:#f5f5f8; --ed-panel:#ffffff; --ed-panel2:#f0f0f5; --ed-line:#e3e3ec;
+      --ed-text:#1a1a22; --ed-muted:#6a6a7a; --ed-accent:#5b4bff; --ed-accent-soft:rgba(91,75,255,.10);
+      --ed-canvas:#ececf1;
+    }
+    html, body { background:var(--ed-bg) !important; color:var(--ed-text); }
+    body { display:flex; flex-direction:column; }
+    .topbar { height:46px; display:flex; align-items:center; gap:6px; padding:0 10px; flex:none;
+              background:var(--ed-panel); border-bottom:1px solid var(--ed-line); z-index:5; }
+    .topbar .back { color:var(--ed-muted); text-decoration:none; font-size:16px; padding:4px 8px; border-radius:6px; }
+    .topbar .back:hover { background:var(--ed-panel2); color:var(--ed-text); }
+    .topbar .doc { font-size:12.5px; font-weight:700; color:var(--ed-text); margin-right:2px; }
+    .topbar select { background:var(--ed-panel2); border:1px solid var(--ed-line); color:var(--ed-text); max-width:230px; }
+    .topbar .seg { border:1px solid var(--ed-line); border-radius:8px; overflow:hidden; }
+    .topbar .seg button { background:var(--ed-panel2); border:0; color:var(--ed-muted); padding:6px 10px; font-size:12px; cursor:pointer; }
+    .topbar .seg button.on { background:var(--ed-accent-soft); color:var(--ed-accent); }
+    .topbar .status { font-size:11.5px; color:var(--ed-muted); white-space:nowrap; }
+    .topbar .status.dirty { color:#f59e0b; }
+    .topbar .btn { background:var(--ed-panel2); border:1px solid var(--ed-line); color:var(--ed-text); }
+    .topbar .btn.primary { background:var(--ed-accent); border-color:var(--ed-accent); color:#fff; }
+    .editor { flex:1; display:flex; min-height:0; }
+    .layers, .inspector { display:flex; flex-direction:column; min-height:0; background:var(--ed-panel); }
+    .layers { width:270px; flex:none; border-right:1px solid var(--ed-line); }
+    .inspector { width:330px; flex:none; border-left:1px solid var(--ed-line); }
+    .panel-head { padding:11px 12px 8px; font-size:10.5px; letter-spacing:.08em; text-transform:uppercase;
+                  color:var(--ed-muted); font-weight:800; }
+    .layers input.q { margin:0 10px 8px; width:calc(100% - 20px); background:var(--ed-panel2);
+                      border:1px solid var(--ed-line); color:var(--ed-text); border-radius:7px; padding:7px 9px; font-size:12.5px; }
+    .layers .tree { flex:1; overflow:auto; padding:2px 8px 16px; }
+    .inspector .props { flex:1; display:block; overflow:auto; padding:12px; }
+    .canvas { flex:1; position:relative; display:flex; align-items:flex-start; justify-content:center;
+              overflow:auto; background:var(--ed-canvas); padding:18px; }
+    .frame { border:1px solid var(--ed-line); border-radius:10px; overflow:hidden; background:#fff;
+             box-shadow:0 24px 70px rgba(0,0,0,.35); transition:width .2s, transform .15s; transform-origin:center top; }
+    .zoombar { position:absolute; right:14px; bottom:14px; display:flex; align-items:center; gap:2px;
+               background:var(--ed-panel); border:1px solid var(--ed-line); border-radius:8px; padding:3px; }
+    .zoombar button { background:none; border:0; color:var(--ed-text); width:26px; height:24px; border-radius:5px; cursor:pointer; font-size:13px; }
+    .zoombar button:hover { background:var(--ed-panel2); }
+    .zoombar span { font-size:11px; color:var(--ed-muted); min-width:38px; text-align:center; }
+    .tabs { display:flex; border-bottom:1px solid var(--ed-line); flex:none; }
+    .tabs button { flex:1; background:none; border:0; padding:10px 4px; font-size:12px; font-weight:600;
+                   color:var(--ed-muted); cursor:pointer; border-bottom:2px solid transparent; }
+    .tabs button.on { color:var(--ed-text); border-bottom-color:var(--ed-accent); }
+    .pane { display:none; }
+    .pane.on { display:block; }
+    .pill { display:inline-flex; align-items:center; font-size:10.5px; padding:2px 8px; border-radius:999px;
+            background:var(--ed-accent-soft); color:var(--ed-accent); font-weight:700; }
+  </style>
   <script src="/__sc/static/ui.js"></script>
 </head>
 <body>
-  <div class="top">
-    <a href="/__sc/studio/{{ site_id }}">← Studio</a>
+  <header class="topbar">
+    <a class="back" href="/__sc/studio/{{ site_id }}" title="Retour au Studio">←</a>
+    <span class="doc">Éditeur</span>
     <select id="page"></select>
-    <div class="seg hide-s" id="device">
+    <div class="seg" id="device">
       <button data-w="100%" class="on" title="Ordinateur">Bureau</button><button data-w="820px" title="Tablette">Tablette</button><button data-w="390px" title="Mobile">Mobile</button>
     </div>
     <div class="seg" id="mode">
@@ -96,17 +155,33 @@
     <span class="status" id="status"></span>
     <button class="btn" id="undo" disabled title="Annuler (Ctrl+Z)">↶</button>
     <button class="btn" id="redo" disabled title="Rétablir (Ctrl+Shift+Z)">↷</button>
-    <button class="btn hide-s" id="undoSave" title="Revenir à la sauvegarde précédente">Restaurer la version précédente</button>
+    <button class="btn" id="undoSave" title="Revenir à la sauvegarde précédente">Version précédente</button>
+    <button class="btn" id="theme" title="Thème clair / sombre">◐</button>
     <button class="btn primary" id="save" disabled title="Enregistrer (Ctrl+S)">Enregistrer</button>
-  </div>
-  <main>
-    <div class="stage"><div class="frame" id="frame"><iframe id="view" title="Page inspectée"></iframe></div><div class="loading" id="loading">Chargement de la page…</div></div>
-    <aside>
-      <div style="padding:10px 10px 0"><input class="q" id="q" placeholder="Rechercher un élément…" autocomplete="off"></div>
+  </header>
+  <div class="editor">
+    <aside class="layers">
+      <div class="panel-head">Calques</div>
+      <input class="q" id="q" placeholder="Rechercher un calque…" autocomplete="off">
       <div class="tree" id="tree"><p class="empty">Analyse de la page…</p></div>
+    </aside>
+    <section class="canvas">
+      <div class="frame" id="frame"><iframe id="view" title="Page inspectée"></iframe></div>
+      <div class="loading" id="loading">Chargement de la page…</div>
+      <div class="zoombar">
+        <button id="zOut" title="Zoom arrière">−</button><span id="zPct">100%</span>
+        <button id="zIn" title="Zoom avant">+</button><button id="zFit" title="Ajuster">⤢</button>
+      </div>
+    </section>
+    <aside class="inspector">
+      <div class="tabs" id="tabs">
+        <button data-tab="content" class="on">Contenu</button>
+        <button data-tab="style">Style</button>
+        <button data-tab="layout">Disposition</button>
+      </div>
       <div class="props" id="props"></div>
     </aside>
-  </main>
+  </div>
   <div class="toast" id="toast"></div>
 
 <script>
@@ -182,7 +257,12 @@ function opFor(sel, act) { return ops.find(o => o.sel === sel && o.act === act);
 function editedSel(sel) { return ops.some(o => o.sel === sel); }
 function renderTree() {
   byId = {};
-  if (!tree || !tree.blocks.length) { $('tree').innerHTML = '<p class="empty">Aucun bloc détecté sur cette page.</p>'; return; }
+  if (!tree || !tree.blocks.length) {
+    $('tree').innerHTML = '<p class="empty">Aucun bloc détecté sur cette page.<br><span style="font-size:11.5px">La page est peut-être vide dans le clone (site rendu côté client non capturé).</span><br><button class="btn" id="rescan" style="margin-top:10px">Réanalyser la page</button></p>';
+    const b = $('rescan');
+    if (b) b.onclick = () => { $('tree').innerHTML = '<p class="empty">Nouvelle analyse…</p>'; send({type: 'rebuild'}); };
+    return;
+  }
   $('tree').innerHTML = tree.blocks.map(b => {
     byId[b.id] = Object.assign({type: 'block'}, b);
     const hidden = !!opFor(b.sel, 'hide');
@@ -274,10 +354,13 @@ const pickFile = accept => new Promise(res => { const i = document.createElement
 
 // ---------- properties panel ----------
 function renderProps() {
-  const it = selected, P = $('props'); if (!it) { P.classList.remove('open'); return; }
-  P.classList.add('open');
+  const it = selected, P = $('props');
+  if (!it) { P.innerHTML = '<p class="empty">Sélectionnez un élément dans la page ou dans les calques.</p>'; return; }
   const kind = it.type === 'block' ? it.kind : (TYPE[it.type] || it.type);
-  let h = `<h4>${esc(kind)}</h4><div class="sub">${esc(it.label || '')}</div>`;
+  const head = `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:2px">
+      <h4 style="margin:0">${esc(kind)}</h4><span class="pill">${esc(it.type || 'block')}</span></div>
+    <div class="sub">${esc(it.label || '')}</div>`;
+  let h = '', hs = '', hl = '';
   const textOp = opFor(it.sel, 'text'), linkOp = opFor(it.sel, 'link');
   if (it.type === 'heading' || it.type === 'text' || it.type === 'button') {
     const cur = textOp ? textOp.value : (it.text || it.label.replace(/^H\d · /, ''));
@@ -320,7 +403,7 @@ function renderProps() {
     return /^#[0-9a-f]{6}$/i.test(String(v || '')) ? String(v) : '#000000';
   };
   const selOpts = (prop, list) => list.map(([v, l]) => `<option value="${v}"${String(merged[prop] || '') === v ? ' selected' : ''}>${l}</option>`).join('');
-  h += `<div style="margin-top:16px;border-top:1px solid var(--border);padding-top:12px">
+  hs += `<div style="margin-top:2px">
     <label style="margin-top:0">Apparence</label>
     <div class="stylegrid">
       <div><label>Couleur</label><input type="color" data-style="color" value="${rgbToHex(merged['color'])}"></div>
@@ -345,13 +428,20 @@ function renderProps() {
       <div id="libList"></div></div>`;
   }
   const hidden = !!opFor(it.sel, 'hide'), dup = !!opFor(it.sel, 'dup');
-  h += `<div class="acts" style="margin-top:16px;border-top:1px solid var(--border);padding-top:12px">
+  hl += `<div class="acts" style="margin-top:2px">
     <button class="btn" id="fUp">↑ Monter</button>
     <button class="btn" id="fDown">↓ Descendre</button>
+  </div>
+  <div class="note">Le déplacement s'applique parmi les éléments frères du même conteneur.</div>`;
+  h += `<div class="acts" style="margin-top:16px;border-top:1px solid var(--border);padding-top:12px">
     <button class="btn" id="fHide">${hidden ? 'Réafficher' : 'Masquer'}</button>
     ${['block', 'image', 'button', 'link', 'heading', 'text'].includes(it.type) ? `<button class="btn" id="fDup">${dup ? 'Retirer le doublon' : 'Dupliquer'}</button>` : ''}
     ${editedSel(it.sel) ? '<button class="btn danger" id="fReset">Tout annuler sur cet élément</button>' : ''}</div>`;
-  P.innerHTML = h;
+  P.innerHTML = head +
+    `<div class="pane" data-pane="content">${h}</div>` +
+    `<div class="pane" data-pane="style">${hs}</div>` +
+    `<div class="pane" data-pane="layout">${hl}</div>`;
+  showPane();
 
   let tmr = null;
   const on = (id, ev, fn) => { const el = $(id); if (el) el.addEventListener(ev, fn); };
@@ -461,6 +551,37 @@ $('mode').querySelectorAll('button').forEach(b => b.onclick = () => {
   send({type: 'mode', select: b.dataset.m === 'select'});
 });
 $('frame').style.width = '100%';
+
+// ---------- inspector tabs ----------
+let activeTab = 'content';
+function showPane() {
+  document.querySelectorAll('#props .pane').forEach(p => p.classList.toggle('on', p.dataset.pane === activeTab));
+}
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
+  activeTab = b.dataset.tab;
+  document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b));
+  showPane();
+});
+
+// ---------- canvas zoom ----------
+let zoom = 1;
+function applyZoom() {
+  $('frame').style.transform = `scale(${zoom})`;
+  $('zPct').textContent = Math.round(zoom * 100) + '%';
+}
+$('zIn').onclick = () => { zoom = Math.min(1.6, +(zoom + 0.1).toFixed(2)); applyZoom(); };
+$('zOut').onclick = () => { zoom = Math.max(0.4, +(zoom - 0.1).toFixed(2)); applyZoom(); };
+$('zFit').onclick = () => { zoom = 1; applyZoom(); };
+applyZoom();
+
+// ---------- light / dark ----------
+function setTheme(t) {
+  document.documentElement.dataset.theme = t;
+  try { localStorage.setItem('sc_editor_theme', t); } catch (e) {}
+}
+setTheme((() => { try { return localStorage.getItem('sc_editor_theme') || 'dark'; } catch (e) { return 'dark'; } })());
+$('theme').onclick = () => setTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
+
 document.addEventListener('keydown', e => {
   const mod = e.ctrlKey || e.metaKey;
   const k = (e.key || '').toLowerCase();

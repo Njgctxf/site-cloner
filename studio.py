@@ -21,33 +21,13 @@ from collections import Counter
 from html import unescape
 from pathlib import Path
 
-from flask import Blueprint, abort, jsonify, redirect, render_template, request, send_file, session
+from flask import Blueprint, abort, jsonify, redirect, render_template, request, send_file
 
-from accounts import account_gate_url, has_registered_account
 from rea_engine import analyze_site_rea, build_rea_bundle_zip, load_rea_report, read_rea_source_file
 from site_server import _start_page, make_server, resolve
 
 bp = Blueprint("studio", __name__)
 
-
-@bp.before_request
-def _require_account_before_studio_results():
-    """Requires a registered user account before opening Studio pages or Studio result APIs."""
-    if request.endpoint in ("studio.cover", "studio.thumb", "studio.section_img"):
-        return None
-    if has_registered_account():
-        return None
-    if request.path.startswith("/__sc/api/studio/"):
-        sid = (request.view_args or {}).get("site_id", "")
-        next_target = f"/__sc/studio/{sid}" if sid else "/__sc/"
-        return jsonify({
-            "error_code": "ACCOUNT_REQUIRED",
-            "redirect": account_gate_url("cloner", next_target),
-            "error": "Créez votre compte gratuit pour accéder au Studio et aux résultats.",
-        }), 401
-    if request.endpoint in ("studio.studio_page", "studio.inspect_page"):
-        return redirect(account_gate_url("cloner", request.full_path.rstrip("?")))
-    return None
 _cfg = {}
 _jobs = {}            # site_id -> {"kind", "state", "done", "total", "error", "started"}
 _jobs_lock = threading.Lock()
@@ -1086,12 +1066,8 @@ def inspect_model_restore(site_id):
 
 
 def _require_rea_access():
-    """Enforces Cloneur Pro/Agency/Suite/Admin access for Studio editing, exports, and R.E.A."""
-    from security.plans import check_cloner_plan_requirement
-    from security.sentinel.user_llm_manager import get_current_user_id
-    gate = check_cloner_plan_requirement(get_current_user_id(), "pro", is_admin=bool(session.get("admin")))
-    if not gate.get("allowed"):
-        return jsonify(gate), gate.get("status_code", 403)
+    """Studio editing, exports and R.E.A. are available to everyone: this is a local,
+    single-user tool now, so there is nothing left to gate."""
     return None
 
 

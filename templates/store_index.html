@@ -1,0 +1,50 @@
+{% extends "store_base.html" %}
+{% block title %}Boutique{% endblock %}
+{% block content %}
+<main class="store-wrap">
+  <section class="store-hero">
+    <span class="ui-eyebrow"><span class="dot"></span> Produits numériques · livraison immédiate</span>
+    <h1>Des outils faits main,<br><span class="ui-grad-text">prêts à utiliser.</span></h1>
+    <p class="ui-lead">
+      Logiciels, templates et packs créés par une seule personne.
+      Paiement sécurisé, téléchargement instantané, pas de compte à créer.
+    </p>
+  </section>
+
+  {% if products %}
+  <div class="store-grid">
+    {% for p in products %}
+    <a class="ui-card hover store-card" href="{{ url_for('store.product_page', slug=p.slug) }}">
+      <div class="cover">
+        {% if p.cover %}
+        <img src="{{ url_for('store.media', pid=p.id, filename=p.cover) }}" alt="{{ p.title }}" loading="lazy">
+        {% else %}
+        <span class="ph">
+          <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8.5v11a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 19.5v-11"/><path d="M3 8.5 12 3l9 5.5"/><path d="M3 8.5h18M12 3v18"/></svg>
+        </span>
+        {% endif %}
+      </div>
+      <div class="body">
+        <h3>{{ p.title }}</h3>
+        {% if p.tagline %}<p>{{ p.tagline }}</p>{% endif %}
+        <div class="foot">
+          <span class="price{% if p.price_cents == 0 %} free{% endif %}">{{ money(p.price_cents, p.currency) }}</span>
+          <span class="ui-badge{% if p.price_cents == 0 %} ok{% endif %}">{% if p.price_cents == 0 %}Gratuit{% else %}Acheter{% endif %}</span>
+        </div>
+      </div>
+    </a>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="ui-empty">
+    <div class="big">
+      <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M6 7h12l1.5 14h-15L6 7Z"/><path d="M9 7a3 3 0 0 1 6 0"/></svg>
+    </div>
+    <p>La boutique est encore vide.</p>
+    {% if admin %}
+    <p style="margin-top:12px"><a class="ui-btn primary" href="{{ url_for('store.admin') }}">Ajouter mon premier produit</a></p>
+    {% endif %}
+  </div>
+  {% endif %}
+</main>
+{% endblock %}

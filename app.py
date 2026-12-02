@@ -17,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 import hmac
-from flask import Flask, request, jsonify, render_template, send_file, send_from_directory, Response, redirect, session
+from flask import Flask, request, jsonify, render_template, send_file, Response, redirect
 
 if hasattr(sys.stdout, "reconfigure"):
     try:
@@ -29,29 +29,11 @@ if hasattr(sys.stdout, "reconfigure"):
 from cloner import clone_site
 from jobstore import JobStore
 from site_server import resolve, resolve_post, make_server
-from admin import init_admin
-from accounts import init_accounts
-from shop import init_shop
 from studio import init_studio
-from security import init_security, self_protect_check
+from store import init_store
 
 app = Flask(__name__, template_folder="templates", static_folder="static", static_url_path="/__sc/static")
 app.config["TEMPLATES_AUTO_RELOAD"] = True
-
-@app.before_request
-def ultron_self_shield():
-    """Ultron protège sa propre app avec le même bouclier temps réel qu'il offre
-    à n'importe quel site/app/outil externe - détection, apprentissage, blocage."""
-    # Ne bloque jamais l'administrateur local / développeur sur localhost
-    if request.remote_addr in ("127.0.0.1", "::1"):
-        return None
-    try:
-        directive = self_protect_check(request)
-        if directive.get("block"):
-            return Response("Accès bloqué par Ultron Sentinel : activité suspecte détectée.", 403)
-    except Exception:
-        pass  # le bouclier ne doit jamais faire tomber l'app lui-même
-    return None
 
 BASE_DIR = Path(__file__).resolve().parent
 CLONED_DIR = Path(os.environ.get("CLONED_DIR") or (BASE_DIR / "cloned_sites"))
@@ -79,25 +61,6 @@ def require_auth():
     if not ok:
         return Response("Authentification requise", 401, {"WWW-Authenticate": 'Basic realm="SiteCloner"'})
     return None
-
-@app.before_request
-def incident_lockdown():
-    """During a declared security incident the site serves a maintenance page to visitors.
-
-    The admin keeps access (to investigate, contain and release); everything else, including the
-    public shop and the cloner, is closed. The lockdown flag lives in the incident store, and every
-    change of state is written to the tamper-evident incident timeline.
-    """
-    try:
-        from security.sentinel.incident_response import is_locked_down
-        if not is_locked_down():
-            return None
-    except Exception:
-        return None
-    if session.get("admin") or request.path.startswith(("/admin", "/__sc/security", "/__sc/static")):
-        return None
-    return Response("Site temporairement en maintenance pour raison de sécurité.",
-                    503, {"Retry-After": "300", "Content-Type": "text/plain; charset=utf-8"})
 
 
 # In-memory tracking. Jobs live in SQLite (see jobstore.py) so a restart does not lose them and
@@ -189,7 +152,9 @@ def serve_active_clone():
     """While a clone is open (cookie), the whole origin belongs to it: root-absolute paths
     and client-side routers (Next.js, Framer, Astro...) then work exactly as on the real site."""
     path = request.path
-    if path in ("/account", "/admin", "/shop") or path.startswith(("/__sc/", "/preview/", "/admin/", "/shop/", "/account/", "/lab/")):
+    if path in ("/__sc/home", "/__sc/", "/shop"):
+        return None
+    if path.startswith(("/__sc/", "/preview/", "/shop/")):
         return None
     sid = request.cookies.get(SITE_COOKIE)
     if not sid or not (CLONED_DIR / sid).is_dir():
@@ -223,28 +188,12 @@ def start_clone():
     if not url:
         return jsonify({"error": "URL is required"}), 400
 
-    from security.plans import check_and_authorize_clone, record_clone_usage
-    from security.sentinel.user_llm_manager import get_current_user_id
-
-    user_id = get_current_user_id()
-    is_admin = bool(session.get("admin"))
     crawl_all_pages = bool(data.get("crawl_all_pages", True))
-    requested_max_pages = int(data.get("max_pages", 5))
+    max_pages = int(data.get("max_pages", 5))
     rea_mode = bool(data.get("rea_mode", False))
 
     if not url.startswith("http://") and not url.startswith("https://"):
         url = "https://" + url
-
-    auth = check_and_authorize_clone(
-        user_id=user_id,
-        target_url=url,
-        requested_max_pages=requested_max_pages,
-        rea_mode=rea_mode,
-        is_admin=is_admin,
-    )
-    if not auth.get("allowed"):
-        return jsonify(auth), auth.get("status_code", 403)
-    max_pages = auth["effective_max_pages"]
 
     job_id = str(uuid.uuid4())[:8]
     domain = urllib.parse.urlparse(url).netloc.replace(":", "_").replace(".", "_")
@@ -256,7 +205,7 @@ def start_clone():
         site_id=site_id,
         url=url,
         payload={"crawl_all_pages": crawl_all_pages, "max_pages": max_pages,
-                 "rea_mode": rea_mode, "user_id": user_id},
+                 "rea_mode": rea_mode},
         progress={"current": 0, "total": 10, "message": "Initialisation du pipeline de clonage..."},
     )
 
@@ -274,7 +223,6 @@ def start_clone():
                 rea_mode=rea_mode,
             )
             if res.get("success"):
-                record_clone_usage(user_id, url)
                 manifest = load_manifest()
                 manifest[site_id] = {
                     "id": site_id,
@@ -288,11 +236,6 @@ def start_clone():
                     "folder": str(dest_dir)
                 }
                 save_manifest(manifest)
-                try:
-                    from shop import sync_cloned_sites
-                    sync_cloned_sites()
-                except Exception:
-                    pass
                 jobs.update(job_id, status="completed", result=res)
             else:
                 jobs.update(job_id, status="failed", error=res.get("error", "Unknown error"))
@@ -362,9 +305,6 @@ def _send_resolved(dest_dir, raw_path):
 @app.route("/preview/<site_id>/", defaults={"filename": ""})
 @app.route("/preview/<site_id>/<path:filename>")
 def preview_site(site_id, filename):
-    from accounts import account_gate_url, has_registered_account
-    if not has_registered_account():
-        return redirect(account_gate_url("cloner", f"/__sc/studio/{site_id}"))
     if not (CLONED_DIR / site_id).is_dir():
         return jsonify({"error": "Site not found"}), 404
     target = "/" + filename
@@ -377,13 +317,6 @@ def preview_site(site_id, filename):
 
 @app.route("/__sc/api/sites/<site_id>/serve", methods=["POST"])
 def serve_site(site_id):
-    from accounts import account_gate_url, has_registered_account
-    if not has_registered_account():
-        return jsonify({
-            "error_code": "ACCOUNT_REQUIRED",
-            "redirect": account_gate_url("cloner", f"/__sc/studio/{site_id}"),
-            "error": "Créez un compte gratuit pour accéder aux résultats du clonage.",
-        }), 401
     dest_dir = CLONED_DIR / site_id
     if not dest_dir.exists():
         return jsonify({"error": "Site directory not found"}), 404
@@ -425,26 +358,14 @@ def stop_serve(site_id):
 
 @app.route("/__sc/api/sites/<site_id>/download", methods=["GET"])
 def download_zip(site_id):
-    from accounts import account_gate_url, has_registered_account
-    if not has_registered_account():
-        return jsonify({
-            "error_code": "ACCOUNT_REQUIRED",
-            "redirect": account_gate_url("cloner", f"/__sc/studio/{site_id}"),
-            "error": "Créez un compte gratuit pour accéder aux résultats.",
-        }), 401
-    from security.plans import check_cloner_plan_requirement
-    from security.sentinel.user_llm_manager import get_current_user_id
-    gate = check_cloner_plan_requirement(get_current_user_id(), "pro", is_admin=bool(session.get("admin")))
-    if not gate.get("allowed"):
-        return jsonify(gate), gate.get("status_code", 403)
-
     dest_dir = CLONED_DIR / site_id
     if not dest_dir.exists():
         return jsonify({"error": "Site not found"}), 404
 
-    zip_path = CLONED_DIR / f"{site_id}"
-    shutil.make_archive(str(zip_path), "zip", str(dest_dir))
     final_zip = CLONED_DIR / f"{site_id}.zip"
+    if not final_zip.exists() or final_zip.stat().st_mtime < dest_dir.stat().st_mtime:
+        zip_path = CLONED_DIR / f"{site_id}"
+        shutil.make_archive(str(zip_path), "zip", str(dest_dir))
     return send_file(final_zip, as_attachment=True, download_name=f"{site_id}.zip")
 
 @app.route("/__sc/api/sites/<site_id>", methods=["DELETE"])
@@ -474,19 +395,6 @@ def delete_site(site_id):
 
 @app.route("/__sc/api/sites/<site_id>/publish", methods=["POST"])
 def publish_github(site_id):
-    from accounts import account_gate_url, has_registered_account
-    if not has_registered_account():
-        return jsonify({
-            "error_code": "ACCOUNT_REQUIRED",
-            "redirect": account_gate_url("cloner", f"/__sc/studio/{site_id}"),
-            "error": "Créez un compte gratuit pour accéder aux résultats.",
-        }), 401
-    from security.plans import check_cloner_plan_requirement
-    from security.sentinel.user_llm_manager import get_current_user_id
-    gate = check_cloner_plan_requirement(get_current_user_id(), "pro", is_admin=bool(session.get("admin")))
-    if not gate.get("allowed"):
-        return jsonify(gate), gate.get("status_code", 403)
-
     dest_dir = CLONED_DIR / site_id
     if not dest_dir.exists():
         return jsonify({"error": "Site directory not found"}), 404
@@ -519,12 +427,8 @@ def publish_github(site_id):
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
-init_admin(app, load_manifest=load_manifest, jobs=jobs, active_servers=active_servers,
-           CLONED_DIR=CLONED_DIR, delete_site=delete_site, stop_serve=stop_serve)
-init_accounts(app)
-init_shop(app)
 init_studio(app, CLONED_DIR=CLONED_DIR, find_free_port=find_free_port)
-init_security(app)
+init_store(app)
 app.config.setdefault("SESSION_COOKIE_HTTPONLY", True)
 app.config.setdefault("SESSION_COOKIE_SAMESITE", "Lax")
 if ONLINE or os.environ.get("PUBLIC_URL", "").startswith("https://"):
@@ -544,5 +448,5 @@ if __name__ == "__main__":
         if not port:
             port = find_free_port(5000, 6000)
 
-    print(f"[SiteCloner SaaS v2] starting on http://localhost:{port} ...")
+    print(f"[SiteCloner] starting on http://localhost:{port} ...")
     app.run(host="0.0.0.0", port=port, debug=False, threaded=True)

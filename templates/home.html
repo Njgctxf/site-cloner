@@ -431,11 +431,9 @@
       <div class="rx-links">
         <a href="/__sc/home" class="on">Accueil</a>
         <a href="/__sc/">Cloneur</a>
-        <a href="/shop/">Marketplace</a>
-        <a href="/__sc/security/">Sécurité IA</a>
+        <a href="/shop/">Boutique</a>
       </div>
       <div class="rx-nav-actions" id="homeNavActions" style="display:flex;align-items:center;gap:8px">
-        <a class="rx-btn sm" id="homeAuthLink" href="/account/login">Connexion</a>
         <a class="rx-btn sm primary" href="/__sc/">Ouvrir le Cloneur</a>
       </div>
     </nav>
@@ -455,10 +453,6 @@
         </svg>
         <input id="homeUrlInput" type="text" placeholder="https://exemple.com — collez l'adresse du site" autofocus>
         <div class="url-actions">
-          <button type="button" id="auditBtn" class="u-btn" title="Auditer la sécurité du site">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5.5c0 4.5-3 8.2-7 9.5-4-1.3-7-5-7-9.5V6l7-3z"/></svg>
-            <span>Auditer</span>
-          </button>
           <button type="submit" class="u-btn go" title="Cloner le site">
             <span>Cloner</span>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
@@ -524,7 +518,7 @@
     (() => {
       const phrases = [
         "Clonez n'importe quel site web au pixel près.",
-        "Auditez la sécurité d'un site en un instant.",
+        "Récupérez les assets, les 3D et le code propre.",
         "Modifiez chaque section dans le Studio visuel.",
         "Exportez en ZIP ou publiez sur GitHub."
       ];
@@ -568,10 +562,6 @@
       e.preventDefault();
       const u = normalizeUrl(input.value);
       location.href = u ? `/__sc/?clone=${encodeURIComponent(u)}` : '/__sc/';
-    });
-    document.getElementById('auditBtn').addEventListener('click', () => {
-      const u = normalizeUrl(input.value);
-      location.href = u ? `/__sc/security/?target=${encodeURIComponent(u)}` : '/__sc/security/';
     });
 
     // 4. Cloned site screenshots orbiting & being pulled into the Black Hole
@@ -689,17 +679,6 @@
       }
       requestAnimationFrame(animate);
     })();
-
-    fetch('/account/api/me', { credentials: 'same-origin' })
-      .then(r => r.ok ? r.json() : null)
-      .then(data => {
-        const link = document.getElementById('homeAuthLink');
-        if (link && data && data.authenticated && data.user) {
-          link.href = '/account/profile';
-          link.textContent = data.user.display_name || ('@' + data.user.username);
-        }
-      })
-      .catch(() => {});
   </script>
 </body>
 </html>

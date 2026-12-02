@@ -9,6 +9,7 @@ venv/
 cloned_sites/
 projets/
 data/
+logs/
 security/sentinel/tools_bin/
 *.db
 *.sqlite

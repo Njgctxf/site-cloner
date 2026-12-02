@@ -1,0 +1,37 @@
+{% extends "store_base.html" %}
+{% block title %}{% if state == 'paid' %}Merci !{% elif state == 'pending' %}Paiement en cours{% else %}Problème de commande{% endif %}{% endblock %}
+{% block content %}
+<main class="store-wrap" style="max-width:720px">
+  <div class="ui-card" style="padding:clamp(24px, 4vw, 40px); text-align:center">
+
+    {% if state == 'paid' %}
+      <div class="ui-badge ok" style="margin-bottom:16px">Commande confirmée</div>
+      <h1 class="ui-title" style="font-size:clamp(1.8rem, 4vw, 2.6rem); margin-top:0">Merci pour ton achat 🎉</h1>
+      <p class="ui-lead" style="margin:0 auto 22px">
+        {% if order.product_title %}« {{ order.product_title }} » est prêt.{% else %}Ton fichier est prêt.{% endif %}
+        {% if emailed %}Le lien a aussi été envoyé à <strong>{{ order.email }}</strong>.{% endif %}
+      </p>
+      <a class="ui-btn primary" href="{{ link }}" style="padding:12px 24px">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
+        Télécharger mon fichier
+      </a>
+      <p class="notice" style="margin-top:22px; text-align:left">
+        Ce lien reste valable {{ store_link_ttl }} jours et permet {{ store_max_downloads }} téléchargements.
+        Garde-le de côté : il est personnel.
+      </p>
+    {% elif state == 'pending' %}
+      <div class="ui-badge warn" style="margin-bottom:16px">En attente</div>
+      <h1 class="ui-title" style="font-size:clamp(1.6rem, 3.4vw, 2.2rem); margin-top:0">Paiement en cours de confirmation</h1>
+      <p class="ui-lead" style="margin:0 auto 22px">{{ message or "Stripe n'a pas encore validé la transaction." }}</p>
+      <a class="ui-btn primary" href="{{ request.full_path }}">Recharger la page</a>
+      <p class="notice" style="margin-top:22px">Si le problème persiste, contacte le vendeur avec ton reçu Stripe.</p>
+    {% else %}
+      <div class="ui-badge danger" style="margin-bottom:16px">Erreur</div>
+      <h1 class="ui-title" style="font-size:clamp(1.6rem, 3.4vw, 2.2rem); margin-top:0">La commande n'a pas abouti</h1>
+      <p class="ui-lead" style="margin:0 auto 22px">{{ message }}</p>
+      <a class="ui-btn" href="{{ url_for('store.index') }}">Retour à la boutique</a>
+    {% endif %}
+
+  </div>
+</main>
+{% endblock %}

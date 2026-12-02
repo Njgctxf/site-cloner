@@ -1,0 +1,196 @@
+{% extends "store_base.html" %}
+{% block title %}Espace vendeur{% endblock %}
+{% block head %}
+<style>
+  .admin-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 24px; }
+  .admin-head h1 { margin: 6px 0 0; font-size: clamp(1.7rem, 3.2vw, 2.3rem); letter-spacing: -.03em; }
+  .admin-grid { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 22px; align-items: start; }
+  @media (max-width: 980px) { .admin-grid { grid-template-columns: 1fr; } }
+  .panel { padding: 22px; }
+  .panel h2 { margin: 0 0 16px; font-size: 1rem; letter-spacing: -.01em; }
+  .form-grid { display: grid; gap: 12px; }
+  .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .form-grid .ui-input, .form-grid .ui-textarea, .form-grid .ui-select { width: 100%; }
+  .ui-textarea { min-height: 96px; resize: vertical; }
+  .filebox { border: 1px dashed var(--line-strong); border-radius: 12px; padding: 12px; background: rgba(255,255,255,.02); }
+  .filebox input[type=file] { width: 100%; color: var(--muted); font-size: .8rem; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: .86rem; min-width: 640px; }
+  th { text-align: left; color: var(--muted); font-weight: 600; font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; padding: 0 10px 10px; border-bottom: 1px solid var(--line); }
+  td { padding: 11px 10px; border-bottom: 1px solid rgba(255,255,255,.05); vertical-align: middle; }
+  tr:last-child td { border-bottom: 0; }
+  td .thumb { width: 46px; height: 34px; border-radius: 6px; object-fit: cover; background: #0b1433; display: block; }
+  td .mini { color: var(--dim); font-size: .76rem; }
+  .row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  .row-actions .ui-btn { padding: 5px 9px; font-size: .75rem; }
+  .stat-badges { display: flex; gap: 8px; flex-wrap: wrap; }
+  .orders-panel { margin-top: 22px; }
+  .muted { color: var(--muted); }
+  code { font-family: var(--mono); font-size: .8rem; background: rgba(255,255,255,.06); padding: 1px 5px; border-radius: 5px; }
+</style>
+{% endblock %}
+{% block content %}
+<main class="store-wrap">
+  {% if ok %}<div class="notice ok" style="margin-bottom:16px">{{ ok }}</div>{% endif %}
+  {% if err %}<div class="notice err" style="margin-bottom:16px">{{ err }}</div>{% endif %}
+
+  <div class="admin-head">
+    <div>
+      <span class="ui-eyebrow"><span class="dot"></span> Espace vendeur</span>
+      <h1>Ma boutique</h1>
+    </div>
+    <div class="stat-badges">
+      <span class="ui-badge {% if stripe_ready %}ok{% else %}warn{% endif %}">
+        {% if stripe_ready %}Stripe connecté{% else %}Stripe non configuré{% endif %}
+      </span>
+      <a class="ui-btn sm" href="{{ url_for('store.index') }}">Voir la boutique</a>
+    </div>
+  </div>
+
+  {% if not stripe_ready %}
+  <div class="notice" style="margin-bottom:22px">
+    Les produits gratuits fonctionnent déjà. Pour encaisser des paiements, ajoute
+    <code>STRIPE_SECRET_KEY</code> et <code>STRIPE_WEBHOOK_SECRET</code> dans ton environnement,
+    puis redémarre l'application. Les commandes créées hors ligne restent gérables ci-dessous.
+  </div>
+  {% endif %}
+
+  <div class="admin-grid">
+    <section class="ui-card panel">
+      <h2>Nouveau produit</h2>
+      <form class="form-grid" method="post" action="{{ url_for('store.admin_create') }}" enctype="multipart/form-data">
+        <div class="field">
+          <label for="title">Titre</label>
+          <input class="ui-input" id="title" name="title" required maxlength="120" placeholder="Pack de 12 templates SaaS">
+        </div>
+        <div class="field">
+          <label for="tagline">Accroche <span class="hint">(une ligne)</span></label>
+          <input class="ui-input" id="tagline" name="tagline" maxlength="180" placeholder="HTML/CSS prêts à personnaliser">
+        </div>
+        <div class="field">
+          <label for="description">Description</label>
+          <textarea class="ui-textarea" id="description" name="description" placeholder="Contenu du pack, formats, licence…"></textarea>
+        </div>
+        <div class="form-row">
+          <div class="field">
+            <label for="price">Prix <span class="hint">(0 = gratuit)</span></label>
+            <input class="ui-input" id="price" name="price" inputmode="decimal" value="0" placeholder="19,99">
+          </div>
+          <div class="field">
+            <label for="currency">Devise</label>
+            <select class="ui-select" id="currency" name="currency">
+              {% for c in ['eur', 'usd', 'gbp'] %}
+              <option value="{{ c }}"{% if c == currency %} selected{% endif %}>{{ c|upper }}</option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label for="demo_url">Lien de démo <span class="hint">(optionnel)</span></label>
+          <input class="ui-input" id="demo_url" name="demo_url" type="url" placeholder="https://demo.exemple.com">
+        </div>
+        <div class="form-row">
+          <div class="field">
+            <label for="position">Ordre</label>
+            <input class="ui-input" id="position" name="position" type="number" value="0" step="1">
+          </div>
+          <div class="field">
+            <label for="slug">Slug <span class="hint">(optionnel)</span></label>
+            <input class="ui-input" id="slug" name="slug" placeholder="auto">
+          </div>
+        </div>
+        <div class="field filebox">
+          <label for="cover">Image de couverture</label>
+          <input id="cover" name="cover" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif">
+        </div>
+        <div class="field filebox">
+          <label for="file">Fichier à livrer</label>
+          <input id="file" name="file" type="file">
+          <span class="hint">ZIP, PDF, etc. Stocké hors du dossier public.</span>
+        </div>
+        <label class="ui-check"><input type="checkbox" name="published" value="1" checked><span>Publié dans la boutique</span></label>
+        <button class="ui-btn primary" type="submit">Créer le produit</button>
+      </form>
+    </section>
+
+    <section class="ui-card panel">
+      <h2>Produits ({{ products|length }})</h2>
+      {% if products %}
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th></th><th>Produit</th><th>Prix</th><th>État</th><th></th></tr></thead>
+          <tbody>
+            {% for p in products %}
+            <tr>
+              <td>
+                {% if p.cover %}
+                <img class="thumb" src="{{ url_for('store.media', pid=p.id, filename=p.cover) }}" alt="">
+                {% else %}<div class="thumb"></div>{% endif %}
+              </td>
+              <td>
+                <div>{{ p.title }}</div>
+                <div class="mini">/{{ p.slug }}{% if p.file %} · {{ p.download_name or p.file }}{% else %} · <span style="color:var(--warn)">aucun fichier</span>{% endif %}</div>
+              </td>
+              <td>{{ money(p.price_cents, p.currency) }}</td>
+              <td>
+                {% if p.published %}<span class="ui-badge ok">En ligne</span>
+                {% else %}<span class="ui-badge warn">Brouillon</span>{% endif %}
+              </td>
+              <td>
+                <div class="row-actions">
+                  <a class="ui-btn" href="{{ url_for('store.product_page', slug=p.slug) }}">Voir</a>
+                  <a class="ui-btn" href="{{ url_for('store.admin_product_edit', pid=p.id) }}">Éditer</a>
+                </div>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <p class="muted">Aucun produit. Crée le premier avec le formulaire à gauche.</p>
+      {% endif %}
+    </section>
+  </div>
+
+  <section class="ui-card panel orders-panel">
+    <h2>Commandes</h2>
+    {% if orders %}
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Date</th><th>Produit</th><th>Client</th><th>Montant</th><th>Statut</th><th>Téléch.</th><th></th></tr></thead>
+        <tbody>
+          {% for o in orders %}
+          <tr>
+            <td class="mini">{{ o.created_at|int|datetimeformat }}</td>
+            <td>{{ o.product_title or ('#' ~ o.product_id) }}</td>
+            <td class="mini">{{ o.email or '—' }}</td>
+            <td>{{ money(o.amount_cents, o.currency) }}</td>
+            <td>
+              {% if o.status == 'paid' %}<span class="ui-badge ok">Payée</span>
+              {% else %}<span class="ui-badge warn">En attente</span>{% endif %}
+            </td>
+            <td class="mini">{{ o.downloads }}</td>
+            <td>
+              <div class="row-actions">
+                {% if o.status == 'paid' and o.token %}
+                <a class="ui-btn" href="{{ url_for('store.download', token=o.token) }}">Fichier</a>
+                {% else %}
+                <form method="post" action="{{ url_for('store.admin_mark_paid', oid=o.id) }}"
+                      onsubmit="return confirm('Confirmer ce paiement hors ligne ?')">
+                  <button class="ui-btn" type="submit">Marquer payée</button>
+                </form>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="muted">Aucune commande pour le moment.</p>
+    {% endif %}
+  </section>
+</main>
+{% endblock %}

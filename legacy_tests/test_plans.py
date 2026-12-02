@@ -73,6 +73,43 @@ class SecurityPlansTests(unittest.TestCase):
         ent_status = plans.get_user_plan_status(self.uid)
         self.assertTrue(ent_status["sentinel_full_access"])
 
+    def test_platform_offers_mapping_and_enterprise_contact(self):
+        # 29 EUR offer unlocks both the Cloner (Studio / R.E.A.) and advanced audits
+        plans.set_user_plan(self.uid, "suite_pro", source="test", scope="bundle")
+        pro_status = plans.get_user_plan_status(self.uid)
+        self.assertEqual(pro_status["offer_id"], "suite_pro")
+        self.assertTrue(pro_status["cloner_studio_edit"])
+        self.assertTrue(pro_status["rea_mode"])
+        self.assertTrue(plans.check_plan_requirement(self.uid, "pro")["allowed"])
+        self.assertTrue(plans.check_cloner_plan_requirement(self.uid, "pro")["allowed"])
+        self.assertEqual(plans.compute_subscription_mrr_eur("pro", "pro", "suite_pro"), 29)
+
+        # 99 EUR offer unlocks unlimited clones/audits and the full Sentinel console
+        plans.set_user_plan(self.uid, "suite_business", source="test", scope="bundle")
+        biz_status = plans.get_user_plan_status(self.uid)
+        self.assertEqual(biz_status["offer_id"], "suite_business")
+        self.assertIsNone(biz_status["clones_limit"])
+        self.assertIsNone(biz_status["sites_limit"])
+        self.assertTrue(biz_status["sentinel_full_access"])
+        self.assertEqual(plans.compute_subscription_mrr_eur("enterprise", "agency", "suite_business"), 99)
+
+        # Enterprise is quote-only: it never charges nor activates anything
+        before = plans.get_user_subscription(self.uid)
+        contact = plans.create_plan_checkout(
+            self.uid, "suite_enterprise", "http://127.0.0.1:5050", scope="bundle"
+        )
+        self.assertEqual(contact["mode"], "contact")
+        self.assertTrue(contact["contact_email"])
+        self.assertEqual(plans.get_user_subscription(self.uid), before)
+
+        # Free tier resets both capability layers at once
+        plans.create_plan_checkout(self.uid, "free", "http://127.0.0.1:5050")
+        free_status = plans.get_user_plan_status(self.uid)
+        self.assertEqual(free_status["offer_id"], "free")
+        self.assertEqual(free_status["clones_limit"], 1)
+        self.assertEqual(free_status["sites_limit"], 1)
+        self.assertFalse(free_status["cloner_studio_edit"])
+
     def test_flask_api_scan_enforces_free_quota_and_checkout_guards(self):
         flask_app.app.config["TESTING"] = True
         client = flask_app.app.test_client()
@@ -120,10 +157,15 @@ class SecurityPlansTests(unittest.TestCase):
         plans_res = client.get("/__sc/security/api/plans")
         self.assertEqual(plans_res.status_code, 200)
         plans_json = plans_res.get_json()
-        self.assertEqual(len(plans_json["comparison_rows"]), 10)
+        self.assertEqual(len(plans_json["comparison_rows"]), 12)
         self.assertEqual(len(plans_json["cloner_plans"]), 3)
         self.assertEqual(len(plans_json["cloner_comparison_rows"]), 7)
-        self.assertEqual(len(plans_json["suite_bundles"]), 2)
+        self.assertEqual(len(plans_json["suite_bundles"]), 3)
+        self.assertEqual([o["id"] for o in plans_json["offers"]], ["free", "suite_pro", "suite_business", "suite_enterprise"])
+        self.assertEqual(plans_json["offers"][1]["price_eur"], 29)
+        self.assertEqual(plans_json["offers"][2]["price_eur"], 99)
+        self.assertTrue(plans_json["offers"][3]["contact_only"])
+        self.assertEqual(plans_json["offer_id"], "free")
         self.assertTrue(len(plans_json["plans"][0]["excluded_features"]) >= 3)
         self.assertTrue(len(plans_json["plans"][1]["excluded_features"]) >= 3)
         self.assertEqual(plans_json["plans"][2]["excluded_features"], [])

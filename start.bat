@@ -1,7 +1,7 @@
 @echo off
-title SiteCloner SaaS v2 Engine
+title SiteCloner - Outil de web design
 echo ========================================================
-echo         SiteCloner SaaS v2 - Cloneur de Sites Web
+echo         SiteCloner - Cloneur de sites web
 echo ========================================================
 echo.
 
@@ -15,7 +15,7 @@ echo [2/3] Verification des navigateurs Playwright...
 python -m playwright install chromium
 
 echo.
-echo [3/3] Demarrage de l'application SaaS sur http://localhost:5050 ...
+echo [3/3] Demarrage de l'application sur http://localhost:5050 ...
 echo.
 set PORT=5050
 start "" http://localhost:5050

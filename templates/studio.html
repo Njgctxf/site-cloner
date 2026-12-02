@@ -108,6 +108,7 @@
     <button class="btn" id="btnDesign">Design system</button>
     <button class="btn" id="btnREA" title="Rétro-ingénierie avancée R.E.A. (Source Maps, APIs, OpenAPI, Blueprint)" style="border-color:rgba(139,92,246,.55)">⚡ R.E.A. Inspect</button>
     <a class="btn" href="/__sc/studio/{{ site_id }}/inspect" target="_blank" rel="noopener" title="Arbre des composants, styles, déplacement, édition en direct">Éditeur visuel</a>
+
     <button class="btn" id="btnAll">Tout sélectionner</button>
     <button class="btn primary" id="btnExport" disabled>Exporter la sélection</button>
   </div>
@@ -317,9 +318,8 @@ $('btnDesign').onclick = async () => {
 // ---- R.E.A. (Reverse Engineer Anything) Inspector
 function renderREALocked(msg) {
   $('pBody').innerHTML = `<div class="rea-lock">
-    <p style="font-weight:700;margin-bottom:6px">🔒 Fonctionnalité avancée Pro / Entreprise</p>
-    <p style="color:var(--muted);margin-bottom:12px">${esc(msg || "Le moteur R.E.A. (Source Maps, APIs/HAR, OpenAPI & Mocks locaux) est réservé aux offres Pro et Entreprise.")}</p>
-    <a class="btn primary" href="/__sc/security/#plans">Voir les offres Pro / Entreprise</a>
+    <p style="font-weight:700;margin-bottom:6px">🔒 R.E.A. indisponible</p>
+    <p style="color:var(--muted);margin-bottom:12px">${esc(msg || "Le moteur R.E.A. n'est pas disponible sur ce clone.")}</p>
   </div>`;
 }
 
@@ -433,18 +433,7 @@ $('btnREA').onclick = async () => {
   renderREAReport(d);
 };
 
-(async () => {
-  try {
-    const r = await fetch('/__sc/security/api/plans');
-    if (r.ok) {
-      const p = await r.json();
-      canEditExport = Boolean(p.cloner_studio_edit);
-      if (!canEditExport) {
-        $('btnExport').title = 'Réservé aux offres Pro / Entreprise';
-      }
-    }
-  } catch (e) {}
-})();
+load(true);
 
 load(true);
 </script>
