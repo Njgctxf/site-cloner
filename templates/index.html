@@ -163,9 +163,11 @@
       return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
     }
 
+    let CURRENT_UID = '';
+    function storageKey() { return CURRENT_UID ? ('sc_active_jobs_' + CURRENT_UID) : ''; }
     async function loadSites() {
       try {
-        const res = await fetch('/__sc/api/sites');
+        const res = await fetch('/__sc/api/sites?mine=1');
         const data = await res.json();
         const grid = document.getElementById('sitesGrid');
         const empty = document.getElementById('emptyState');
@@ -278,8 +280,10 @@
     }
 
     function syncJobsToStorage() {
+      const k = storageKey();
+      if (!k) return;
       try {
-        localStorage.setItem('sc_active_jobs', JSON.stringify([...activeJobs.values()]));
+        localStorage.setItem(k, JSON.stringify([...activeJobs.values()]));
       } catch {}
     }
 
@@ -411,22 +415,39 @@
     // Initialize
     loadSites();
 
-    // Load user account pill in navbar
+    // Load user account pill in navbar + user-scoped jobs
     (async () => {
       try {
         const res = await fetch('/account/api/me');
-        if (!res.ok) return;
-        const data = await res.json();
-        const u = data.user;
-        if (!u) return;
-        const slot = document.getElementById('navAccountSlot');
-        if (slot) {
-          slot.innerHTML = `<a href="/account/profile" class="ui-btn ghost" style="padding:6px 12px;font-size:.82rem;gap:7px"><span style="display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:${u.avatar_color || '#6366f1'};color:#fff;font-size:.68rem;font-weight:800">${u.initials || 'U'}</span>${UI.esc(u.display_name || u.username || 'Mon compte')}</a>`;
+        if (res.ok) {
+          const data = await res.json();
+          const u = data.user;
+          if (u && u.user_id) {
+            CURRENT_UID = u.user_id;
+            const slot = document.getElementById('navAccountSlot');
+            if (slot) {
+              slot.innerHTML = `<a href="/account/profile" class="ui-btn ghost" style="padding:6px 12px;font-size:.82rem;gap:7px"><span style="display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:${u.avatar_color || '#6366f1'};color:#fff;font-size:.68rem;font-weight:800">${u.initials || 'U'}</span>${UI.esc(u.display_name || u.username || 'Mon compte')}</a>`;
+            }
+            const k = storageKey();
+            if (k) {
+              const saved = JSON.parse(localStorage.getItem(k) || '[]');
+              saved.forEach(j => {
+                if (j && j.jobId && (j.status === 'running' || j.status === 'queued')) {
+                  activeJobs.set(j.jobId, j);
+                }
+              });
+              if (activeJobs.size > 0) {
+                renderProgressList();
+                ensurePolling();
+              }
+            }
+          }
         }
       } catch {}
+      syncActiveJobsFromServer();
+      setInterval(syncActiveJobsFromServer, 5000);
     })();
-
-    // Resume any active clone jobs from server + localStorage
+    // Sync active clone jobs from server
     async function syncActiveJobsFromServer() {
       try {
         const res = await fetch('/__sc/api/jobs');
@@ -454,23 +475,6 @@
         }
       } catch {}
     }
-
-    (() => {
-      try {
-        const saved = JSON.parse(localStorage.getItem('sc_active_jobs') || '[]');
-        saved.forEach(j => {
-          if (j && j.jobId && (j.status === 'running' || j.status === 'queued')) {
-            activeJobs.set(j.jobId, j);
-          }
-        });
-        if (activeJobs.size > 0) {
-          renderProgressList();
-          ensurePolling();
-        }
-      } catch {}
-      syncActiveJobsFromServer();
-      setInterval(syncActiveJobsFromServer, 5000);
-    })();
 
     // Auto refresh every 15s
     setInterval(loadSites, 15000);

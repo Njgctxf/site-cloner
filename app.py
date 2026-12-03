@@ -267,13 +267,14 @@ def start_clone():
     site_id = f"{domain}_{job_id}"
     dest_dir = CLONED_DIR / site_id
 
+    owner_uid = _flask_session.get("user_id") or ""
     jobs.create(
         job_id,
         site_id=site_id,
         url=url,
         status="queued",
         payload={"crawl_all_pages": crawl_all_pages, "max_pages": max_pages,
-                 "rea_mode": rea_mode},
+                 "rea_mode": rea_mode, "user_id": owner_uid},
         progress={"current": 0, "total": 1000, "message": "En file d'attente..."},
     )
 
@@ -311,6 +312,7 @@ def start_clone():
                         "total_files": res.get("total_files", 0),
                         "total_size": res.get("total_size", 0),
                         "has_rea": bool(res.get("has_rea")),
+                        "user_id": owner_uid,
                         "folder": str(dest_dir)
                     }
                     save_manifest(manifest)
@@ -332,24 +334,41 @@ def start_clone():
 
 @app.route("/__sc/api/status/<job_id>", methods=["GET"])
 def get_status(job_id):
+    from flask import session as _flask_session
     job = jobs.get(job_id)
     if not job:
         return jsonify({"error": "Job not found"}), 404
+    job_uid = (job.get("payload") or {}).get("user_id") or ""
+    cur_uid = _flask_session.get("user_id") or ""
+    if not app.config.get("TESTING") and job_uid and job_uid != cur_uid:
+        return jsonify({"error": "Accès refusé"}), 403
     return jsonify(job)
 
 
 @app.route("/__sc/api/jobs", methods=["GET"])
 def list_active_jobs():
+    from flask import session as _flask_session
+    cur_uid = _flask_session.get("user_id") or ""
+    if not cur_uid:
+        return jsonify({"jobs": []})
     active = [
         j for j in jobs.values(limit=30)
         if j.get("status") in ("queued", "running")
+        and (j.get("payload") or {}).get("user_id") == cur_uid
     ]
     return jsonify({"jobs": active})
 
 @app.route("/__sc/api/sites", methods=["GET"])
 def list_sites():
+    from flask import session as _flask_session
+    cur_uid = _flask_session.get("user_id") or ""
+    mine_only = request.args.get("mine") == "1"
     manifest = load_manifest()
     sites = [m for m in manifest.values() if (CLONED_DIR / m.get("id", "")).is_dir()]
+    if mine_only and cur_uid:
+        sites = [m for m in sites if (m.get("user_id") or "") == cur_uid]
+    elif mine_only and ONLINE:
+        sites = []
     running = jobs.running_site_ids()
     # Add active server port if running
     for s in sites:

@@ -634,7 +634,8 @@
         if (!res.ok) return;
         const data = await res.json();
         const u = data.user;
-        if (!u) return;
+        if (!u || !u.user_id) return;
+        HOME_UID = u.user_id;
         const box = document.getElementById('homeNavActions');
         if (box) {
           box.innerHTML = `
@@ -645,18 +646,32 @@
             <a class="rx-btn sm primary" href="/__sc/">Cloneur</a>
           `;
         }
+        pollHomeJobs();
+        syncHomeServerJobs();
+        setInterval(syncHomeServerJobs, 5000);
       } catch {}
     })();
 
-    // Live cloning progress bar on home.html (shared via localStorage)
+    // Live cloning progress bar on home.html (scoped per user_id via localStorage)
     const homeDock = document.getElementById('homeCloneDock');
     const HOME_MAX_SEC = 7 * 60;
+    let HOME_UID = '';
+    function homeStorageKey() { return HOME_UID ? ('sc_active_jobs_' + HOME_UID) : ''; }
     function getStoredJobs() {
-      try { return JSON.parse(localStorage.getItem('sc_active_jobs') || '[]'); } catch { return []; }
+      const k = homeStorageKey();
+      if (!k) return [];
+      try { return JSON.parse(localStorage.getItem(k) || '[]'); } catch { return []; }
     }
     function setStoredJobs(list) {
-      try { localStorage.setItem('sc_active_jobs', JSON.stringify(list)); } catch {}
+      const k = homeStorageKey();
+      if (!k) return;
+      try { localStorage.setItem(k, JSON.stringify(list)); } catch {}
     }
+    window.dismissHomeJob = function(jobId) {
+      const next = getStoredJobs().filter(x => x.jobId !== jobId);
+      setStoredJobs(next);
+      renderHomeDock(next);
+    };
     function renderHomeDock(jobs) {
       if (!homeDock) return;
       if (!jobs.length) { homeDock.innerHTML = ''; return; }
@@ -674,9 +689,10 @@
             <div class="clone-bar-track"><div class="clone-bar-fill" style="width:${j.pct || 0}%"></div></div>
             <div class="clone-bar-msg">
               <span>${esc(label)}</span>
-              <span style="display:flex;gap:8px">
+              <span style="display:flex;gap:8px;align-items:center">
                 ${done && j.siteId ? `<a class="rx-btn sm primary" href="/__sc/studio/${encodeURIComponent(j.siteId)}">Ouvrir le Studio</a>` : ''}
                 <a class="rx-btn sm" href="/__sc/">Voir le Cloneur</a>
+                ${(done || fail) ? `<button type="button" class="rx-btn sm" onclick="dismissHomeJob('${esc(j.jobId)}')" title="Fermer">×</button>` : ''}
               </span>
             </div>
           </div>`;
@@ -746,9 +762,6 @@
         }
       } catch {}
     }
-    pollHomeJobs();
-    syncHomeServerJobs();
-    setInterval(syncHomeServerJobs, 5000);
 
     document.getElementById('urlForm').addEventListener('submit', async e => {
       e.preventDefault();
