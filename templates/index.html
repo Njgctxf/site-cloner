@@ -270,6 +270,7 @@
         });
         syncJobsToStorage();
         renderProgressList();
+        document.getElementById('progressList')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         ensurePolling();
       } catch (err) {
         showToast("Erreur lors du démarrage du clonage", "error");
@@ -425,7 +426,35 @@
       } catch {}
     })();
 
-    // Resume any active clone jobs from localStorage
+    // Resume any active clone jobs from server + localStorage
+    async function syncActiveJobsFromServer() {
+      try {
+        const res = await fetch('/__sc/api/jobs');
+        if (!res.ok) return;
+        const data = await res.json();
+        (data.jobs || []).forEach(job => {
+          if (!activeJobs.has(job.job_id)) {
+            const p = job.progress || {};
+            const cur = p.current || 0, tot = p.total || 1000;
+            activeJobs.set(job.job_id, {
+              jobId: job.job_id,
+              siteId: job.site_id || '',
+              url: job.url || job.site_id,
+              start: (job.created_at ? job.created_at * 1000 : Date.now()),
+              status: job.status || 'running',
+              pct: Math.max(4, Math.min(95, Math.round((cur / Math.max(1, tot)) * 100))),
+              message: p.message || 'Clonage en cours...'
+            });
+          }
+        });
+        if (activeJobs.size > 0) {
+          syncJobsToStorage();
+          renderProgressList();
+          ensurePolling();
+        }
+      } catch {}
+    }
+
     (() => {
       try {
         const saved = JSON.parse(localStorage.getItem('sc_active_jobs') || '[]');
@@ -439,6 +468,8 @@
           ensurePolling();
         }
       } catch {}
+      syncActiveJobsFromServer();
+      setInterval(syncActiveJobsFromServer, 5000);
     })();
 
     // Auto refresh every 15s

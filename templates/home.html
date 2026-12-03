@@ -716,7 +716,39 @@
         setTimeout(pollHomeJobs, 1500);
       }
     }
+    async function syncHomeServerJobs() {
+      try {
+        const r = await fetch('/__sc/api/jobs');
+        if (!r.ok) return;
+        const d = await r.json();
+        const stored = getStoredJobs();
+        const byId = new Map(stored.map(x => [x.jobId, x]));
+        let added = false;
+        (d.jobs || []).forEach(job => {
+          if (!byId.has(job.job_id)) {
+            const p = job.progress || {};
+            stored.unshift({
+              jobId: job.job_id,
+              siteId: job.site_id || '',
+              url: job.url || job.site_id,
+              start: (job.created_at ? job.created_at * 1000 : Date.now()),
+              status: job.status || 'running',
+              pct: Math.max(4, Math.min(95, Math.round(((p.current || 0) / Math.max(1, p.total || 1000)) * 100))),
+              message: p.message || 'Clonage en cours...'
+            });
+            added = true;
+          }
+        });
+        if (added) {
+          setStoredJobs(stored);
+          renderHomeDock(stored);
+          pollHomeJobs();
+        }
+      } catch {}
+    }
     pollHomeJobs();
+    syncHomeServerJobs();
+    setInterval(syncHomeServerJobs, 5000);
 
     document.getElementById('urlForm').addEventListener('submit', async e => {
       e.preventDefault();

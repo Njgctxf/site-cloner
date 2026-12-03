@@ -284,6 +284,13 @@ def start_clone():
                 rea_mode=rea_mode,
             )
             if res.get("success"):
+                if int(res.get("total_files", 0) or 0) == 0 and int(res.get("total_size", 0) or 0) == 0:
+                    jobs.update(
+                        job_id,
+                        status="failed",
+                        error="Aucun fichier récupéré (site protégé ou mémoire serveur insuffisante).",
+                    )
+                    return
                 with _manifest_lock:
                     manifest = load_manifest()
                     manifest[site_id] = {
@@ -320,6 +327,15 @@ def get_status(job_id):
     if not job:
         return jsonify({"error": "Job not found"}), 404
     return jsonify(job)
+
+
+@app.route("/__sc/api/jobs", methods=["GET"])
+def list_active_jobs():
+    active = [
+        j for j in jobs.values(limit=30)
+        if j.get("status") in ("queued", "running")
+    ]
+    return jsonify({"jobs": active})
 
 @app.route("/__sc/api/sites", methods=["GET"])
 def list_sites():
