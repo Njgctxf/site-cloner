@@ -329,6 +329,11 @@
           const localPct = Math.min(95, Math.round((elapsed / MAX_SECONDS) * 100));
           try {
             const res = await fetch(`/__sc/api/status/${j.jobId}`);
+            if (res.status === 404) {
+              activeJobs.delete(j.jobId);
+              return;
+            }
+            if (!res.ok) return;
             const job = await res.json();
             j.status = job.status;
             const p = job.progress || {};

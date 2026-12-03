@@ -706,7 +706,10 @@
         if (j.status === 'completed' || j.status === 'failed') continue;
         try {
           const r = await fetch(`/__sc/api/status/${encodeURIComponent(j.jobId)}`);
-          if (!r.ok) { j.status = 'failed'; changed = true; continue; }
+          if (!r.ok) {
+          if (r.status === 404) { j.status = 'failed'; j.message = 'Tâche expirée (serveur redémarré)'; changed = true; }
+          continue;
+        }
           const data = await r.json();
           j.status = data.status;
           if (data.site_id) j.siteId = data.site_id;
@@ -771,7 +774,7 @@
         const res = await fetch('/__sc/api/clone', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url: u, crawl_all_pages: true, max_pages: 60, rea_mode: false }),
+          body: JSON.stringify({ url: u, crawl_all_pages: true, max_pages: 15, rea_mode: false }),
         });
         const data = await res.json().catch(() => ({}));
         if (res.status === 401 || data.error_code === 'AUTH_REQUIRED') {
