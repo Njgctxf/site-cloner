@@ -122,6 +122,7 @@ JOBS_DB = Path(os.environ.get("JOBS_DB") or (BASE_DIR / "data" / "jobs.sqlite"))
 jobs = JobStore(JOBS_DB, stale_after=float(os.environ.get("JOBS_STALE_SECONDS", "120")))
 jobs.reconcile_stale()
 active_servers = {}  # site_id -> {"port": port, "httpd": server_instance, "thread": thread}
+_active_procs = {}  # job_id -> subprocess.Popen
 _manifest_lock = threading.RLock()
 _free_mb = free_memory_mb() or 4096
 _default_workers = 1 if _free_mb <= 1024 else min(6, max(2, _free_mb // 1200))
@@ -293,20 +294,29 @@ def start_clone():
     def worker():
         import subprocess
         jobs.update(job_id, status="running", progress={"current": 0, "total": 1000, "message": "Démarrage du moteur isolé..."})
+        proc = None
         try:
-            proc = subprocess.run(
+            proc = subprocess.Popen(
                 [sys.executable, str(BASE_DIR / "clone_worker.py"), job_id],
                 cwd=str(BASE_DIR),
-                timeout=14 * 60,
             )
+            _active_procs[job_id] = proc
+            rc = proc.wait(timeout=14 * 60)
             cur = jobs.get(job_id) or {}
             if cur.get("status") in ("queued", "running"):
-                msg = f"Processus interrompu (code {proc.returncode}, mémoire serveur probablement insuffisante)."
+                msg = f"Processus interrompu (code {rc}, mémoire serveur probablement insuffisante)."
                 jobs.update(job_id, status="failed", error=msg)
         except subprocess.TimeoutExpired:
+            if proc:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
             jobs.update(job_id, status="failed", error="Délai maximum de clonage dépassé (14 min).")
         except Exception as e:
             jobs.update(job_id, status="failed", error=str(e))
+        finally:
+            _active_procs.pop(job_id, None)
 
     _clone_pool.submit(worker)
 
@@ -337,6 +347,26 @@ def list_active_jobs():
         and (j.get("payload") or {}).get("user_id") == cur_uid
     ]
     return jsonify({"jobs": active})
+
+
+@app.route("/__sc/api/jobs/<job_id>/cancel", methods=["POST"])
+def cancel_job(job_id):
+    from flask import session as _flask_session
+    job = jobs.get(job_id)
+    if not job:
+        return jsonify({"error": "Job not found"}), 404
+    job_uid = (job.get("payload") or {}).get("user_id") or ""
+    cur_uid = _flask_session.get("user_id") or ""
+    if not app.config.get("TESTING") and job_uid and job_uid != cur_uid:
+        return jsonify({"error": "Accès refusé"}), 403
+    proc = _active_procs.pop(job_id, None)
+    if proc:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+    jobs.update(job_id, status="failed", error="Clonage annulé par l'utilisateur.")
+    return jsonify({"status": "cancelled"})
 
 @app.route("/__sc/api/sites", methods=["GET"])
 def list_sites():

@@ -19,6 +19,9 @@ if hasattr(sys.stdout, "reconfigure"):
     except Exception:
         pass
 
+if not os.environ.get("CLONER_MAX_RUN_SECONDS") and (os.environ.get("IS_CONTAINERIZED") or os.environ.get("RAILWAY_ENVIRONMENT") or os.environ.get("RENDER")):
+    os.environ["CLONER_MAX_RUN_SECONDS"] = "420"
+
 from cloner import clone_site
 from jobstore import JobStore
 

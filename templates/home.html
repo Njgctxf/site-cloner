@@ -672,6 +672,10 @@
       setStoredJobs(next);
       renderHomeDock(next);
     };
+    window.cancelHomeJob = async function(jobId) {
+      try { await fetch(`/__sc/api/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST' }); } catch {}
+      window.dismissHomeJob(jobId);
+    };
     function renderHomeDock(jobs) {
       if (!homeDock) return;
       if (!jobs.length) { homeDock.innerHTML = ''; return; }
@@ -692,6 +696,7 @@
               <span style="display:flex;gap:8px;align-items:center">
                 ${done && j.siteId ? `<a class="rx-btn sm primary" href="/__sc/studio/${encodeURIComponent(j.siteId)}">Ouvrir le Studio</a>` : ''}
                 <a class="rx-btn sm" href="/__sc/">Voir le Cloneur</a>
+                ${(!done && !fail) ? `<button type="button" class="rx-btn sm" style="border-color:rgba(251,113,133,.5);color:#fda4af" onclick="cancelHomeJob('${esc(j.jobId)}')">Stop</button>` : ''}
                 ${(done || fail) ? `<button type="button" class="rx-btn sm" onclick="dismissHomeJob('${esc(j.jobId)}')" title="Fermer">×</button>` : ''}
               </span>
             </div>

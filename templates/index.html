@@ -280,6 +280,16 @@
       }
     }
 
+    async function cancelClone(jobId) {
+      try {
+        await fetch(`/__sc/api/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST' });
+      } catch {}
+      activeJobs.delete(jobId);
+      syncJobsToStorage();
+      renderProgressList();
+      showToast('Clonage arrêté', 'info');
+    }
+
     function syncJobsToStorage() {
       const k = storageKey();
       if (!k) return;
@@ -304,7 +314,10 @@
           <div class="progress-card ui-card ui-border-glow" style="display:block;">
             <div class="progress-header">
               <span style="display:flex;align-items:center;gap:10px"><span class="ui-spinner"></span><span style="font-weight:600;">${escapeHtml(j.url)} · ${label}</span></span>
-              <span style="font-family: var(--mono); font-weight:700" class="ui-grad-text">${j.pct}%</span>
+              <span style="display:flex;align-items:center;gap:10px">
+                <span style="font-family: var(--mono); font-weight:700" class="ui-grad-text">${j.pct}%</span>
+                <button type="button" class="ui-btn danger" style="padding:4px 10px;font-size:.75rem" onclick="cancelClone('${escapeHtml(j.jobId)}')">Stop</button>
+              </span>
             </div>
             <div class="progress-bar-bg">
               <div class="progress-bar-fill" style="width:${j.pct}%"></div>
