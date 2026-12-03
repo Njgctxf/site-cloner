@@ -43,12 +43,24 @@ def _load_secret_key(base_dir: Path) -> str:
         return env_key
     secret_file = base_dir / "data" / ".flask_secret"
     secret_file.parent.mkdir(parents=True, exist_ok=True)
-    if secret_file.is_file():
-        return secret_file.read_text(encoding="utf-8").strip()
     import secrets as _secrets
-    key = _secrets.token_hex(32)
-    secret_file.write_text(key, encoding="utf-8")
-    return key
+    import time as _time
+    for _ in range(20):
+        if secret_file.is_file():
+            txt = secret_file.read_text(encoding="utf-8").strip()
+            if txt:
+                return txt
+        try:
+            fd = os.open(str(secret_file), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            try:
+                key = _secrets.token_hex(32)
+                os.write(fd, key.encode("utf-8"))
+                return key
+            finally:
+                os.close(fd)
+        except FileExistsError:
+            _time.sleep(0.05)
+    return _secrets.token_hex(32)
 
 BASE_DIR = Path(__file__).resolve().parent
 app.secret_key = _load_secret_key(BASE_DIR)

@@ -57,5 +57,5 @@ COPY . .
 # Expose default port (Hugging Face Spaces uses 7860; Render overrides via $PORT)
 EXPOSE 7860
 
-# Start server using Gunicorn (2 workers so page navigation stays instant during clones)
-CMD ["sh", "-c", "gunicorn app:app --workers 2 --threads 4 --timeout 300 --bind 0.0.0.0:${PORT:-7860}"]
+# Start server using Gunicorn (--preload shares secret_key & reduces RAM across workers)
+CMD ["sh", "-c", "gunicorn app:app --preload --workers 2 --threads 4 --timeout 300 --bind 0.0.0.0:${PORT:-7860}"]
