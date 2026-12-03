@@ -3,7 +3,7 @@ services:
     name: site-cloner
     runtime: docker
     plan: free
-    healthCheckPath: /__sc/home
+    healthCheckPath: /healthz
     # Note : pour le grand lancement, passe à "plan: starter" et décommente le disque persistant :
     # disk:
     #   name: sitecloner-data

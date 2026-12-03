@@ -88,7 +88,7 @@ def require_auth():
     path = request.path or "/"
     # Public storefront, Stripe webhooks, downloads, static assets and live demos stay accessible
     # while /shop/admin enforces its own Basic Auth (STORE_ADMIN_PASSWORD or APP_PASSWORD).
-    if path in ("/shop", "/shop/") or path.startswith(_PUBLIC_PREFIXES):
+    if path in ("/shop", "/shop/", "/healthz") or path.startswith(_PUBLIC_PREFIXES):
         return None
     auth = request.authorization
     ok = bool(
@@ -111,8 +111,17 @@ jobs = JobStore(JOBS_DB, stale_after=float(os.environ.get("JOBS_STALE_SECONDS", 
 jobs.reconcile_stale()
 active_servers = {}  # site_id -> {"port": port, "httpd": server_instance, "thread": thread}
 _manifest_lock = threading.RLock()
-MAX_CONCURRENT_CLONES = max(2, min(6, int(os.environ.get("CLONER_MAX_CONCURRENT_JOBS") or ((free_memory_mb() or 4096) // 1200))))
+_free_mb = free_memory_mb() or 4096
+_default_workers = 1 if _free_mb <= 1024 else min(6, max(2, _free_mb // 1200))
+MAX_CONCURRENT_CLONES = max(1, min(6, int(os.environ.get("CLONER_MAX_CONCURRENT_JOBS") or _default_workers)))
 _clone_pool = ThreadPoolExecutor(max_workers=MAX_CONCURRENT_CLONES, thread_name_prefix="clone")
+if ONLINE:
+    app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 86400
+
+
+@app.route("/healthz")
+def healthz():
+    return Response("ok", status=200, mimetype="text/plain")
 
 def load_manifest():
     with _manifest_lock:
@@ -201,7 +210,7 @@ def serve_active_clone():
     """While a clone is open (cookie), the whole origin belongs to it: root-absolute paths
     and client-side routers (Next.js, Framer, Astro...) then work exactly as on the real site."""
     path = request.path
-    if path in ("/__sc/home", "/__sc/", "/shop"):
+    if path in ("/__sc/home", "/__sc/", "/shop", "/healthz"):
         return None
     if path.startswith(("/__sc/", "/preview/", "/shop/", "/account/")):
         return None
