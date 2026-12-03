@@ -279,52 +279,20 @@ def start_clone():
     )
 
     def worker():
-        jobs.update(job_id, status="running", progress={"current": 0, "total": 1000, "message": "Initialisation du pipeline de clonage..."})
-
-        def update_progress(current, total, message):
-            jobs.update(job_id, progress={"current": current, "total": total, "message": message})
-
+        import subprocess
+        jobs.update(job_id, status="running", progress={"current": 0, "total": 1000, "message": "Démarrage du moteur isolé..."})
         try:
-            res = clone_site(
-                url,
-                dest_dir,
-                crawl_all_pages=crawl_all_pages,
-                max_pages=max_pages,
-                progress_callback=update_progress,
-                rea_mode=rea_mode,
+            proc = subprocess.run(
+                [sys.executable, str(BASE_DIR / "clone_worker.py"), job_id],
+                cwd=str(BASE_DIR),
+                timeout=14 * 60,
             )
-            if res.get("success"):
-                if int(res.get("total_files", 0) or 0) == 0 and int(res.get("total_size", 0) or 0) == 0:
-                    jobs.update(
-                        job_id,
-                        status="failed",
-                        error="Aucun fichier récupéré (site protégé ou mémoire serveur insuffisante).",
-                    )
-                    return
-                with _manifest_lock:
-                    manifest = load_manifest()
-                    manifest[site_id] = {
-                        "id": site_id,
-                        "title": res.get("title") or domain,
-                        "url": url,
-                        "date": datetime.now().strftime("%Y-%m-%d %H:%M"),
-                        "total_pages": res.get("total_pages", 1),
-                        "total_files": res.get("total_files", 0),
-                        "total_size": res.get("total_size", 0),
-                        "has_rea": bool(res.get("has_rea")),
-                        "user_id": owner_uid,
-                        "folder": str(dest_dir)
-                    }
-                    save_manifest(manifest)
-                try:
-                    with app.app_context():
-                        from store import sync_all_cloned_sites_to_store
-                        sync_all_cloned_sites_to_store()
-                except Exception:
-                    pass
-                jobs.update(job_id, status="completed", result=res)
-            else:
-                jobs.update(job_id, status="failed", error=res.get("error", "Unknown error"))
+            cur = jobs.get(job_id) or {}
+            if cur.get("status") in ("queued", "running"):
+                msg = f"Processus interrompu (code {proc.returncode}, mémoire serveur probablement insuffisante)."
+                jobs.update(job_id, status="failed", error=msg)
+        except subprocess.TimeoutExpired:
+            jobs.update(job_id, status="failed", error="Délai maximum de clonage dépassé (14 min).")
         except Exception as e:
             jobs.update(job_id, status="failed", error=str(e))
 

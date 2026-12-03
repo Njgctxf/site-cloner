@@ -446,7 +446,7 @@
         }
       } catch {}
       syncActiveJobsFromServer();
-      setInterval(syncActiveJobsFromServer, 5000);
+      setInterval(syncActiveJobsFromServer, 10000);
     })();
     // Sync active clone jobs from server
     async function syncActiveJobsFromServer() {
@@ -477,8 +477,8 @@
       } catch {}
     }
 
-    // Auto refresh every 15s
-    setInterval(loadSites, 15000);
+    // Auto refresh every 45s
+    setInterval(loadSites, 45000);
 
     // Arriving from the home page with a link (?clone=...): start that clone right away
     (() => {
