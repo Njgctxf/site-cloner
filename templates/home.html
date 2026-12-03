@@ -791,8 +791,7 @@
             message: 'Initialisation du clonage...'
           });
           setStoredJobs(jobs);
-          renderHomeDock(jobs);
-          setTimeout(pollHomeJobs, 1000);
+          location.href = '/__sc/';
           return;
         }
       } catch {}
