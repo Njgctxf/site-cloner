@@ -405,6 +405,72 @@
       .url-icon { display: none; }
       .url-actions { display: grid; grid-template-columns: 1fr 1fr; }
     }
+
+    /* Live cloning progress bar dock */
+    .clone-dock {
+      position: fixed;
+      top: 76px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(680px, calc(100vw - 28px));
+      z-index: 25;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      pointer-events: auto;
+    }
+    .clone-bar-card {
+      padding: 14px 18px;
+      border-radius: 16px;
+      background: rgba(9, 14, 36, 0.92);
+      border: 1px solid rgba(96, 165, 250, 0.38);
+      box-shadow: 0 20px 50px -15px rgba(0, 0, 0, 0.85), 0 0 24px -8px rgba(96, 165, 250, 0.45);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+    }
+    .clone-bar-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      font-size: .86rem;
+      margin-bottom: 8px;
+    }
+    .clone-bar-url {
+      font-weight: 700;
+      color: #fff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .clone-bar-pct {
+      font-family: ui-monospace, monospace;
+      font-weight: 700;
+      color: var(--accent-main);
+      flex-shrink: 0;
+    }
+    .clone-bar-track {
+      height: 8px;
+      border-radius: 999px;
+      background: rgba(255,255,255,.08);
+      overflow: hidden;
+    }
+    .clone-bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--btn-grad);
+      transition: width .4s ease;
+    }
+    .clone-bar-msg {
+      margin-top: 7px;
+      font-size: .78rem;
+      color: #cbd5e1;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
   </style>
 </head>
 <body class="rx rx-home">
@@ -434,12 +500,15 @@
         <a href="/shop/">Boutique</a>
       </div>
       <div class="rx-nav-actions" id="homeNavActions" style="display:flex;align-items:center;gap:8px">
-        <a class="rx-btn sm primary" href="/__sc/">Ouvrir le Cloneur</a>
+        <a class="rx-btn sm" href="/account/login">Connexion</a>
+        <a class="rx-btn sm primary" href="/account/register">Créer un compte</a>
       </div>
     </nav>
   </header>
 
   <!-- Only Animated Typewriter Headline + Redesigned URL Bar -->
+  <div class="clone-dock" id="homeCloneDock"></div>
+
   <main class="home-center">
     <div class="type-line" aria-live="polite">
       <span class="type-text" id="typeTarget"></span><span class="type-caret" aria-hidden="true"></span>
@@ -558,10 +627,131 @@
       if (!s) return '';
       return /^https?:\/\//i.test(s) ? s : 'https://' + s;
     };
-    document.getElementById('urlForm').addEventListener('submit', e => {
+    // Account status in navbar
+    (async () => {
+      try {
+        const res = await fetch('/account/api/me');
+        if (!res.ok) return;
+        const data = await res.json();
+        const u = data.user;
+        if (!u) return;
+        const box = document.getElementById('homeNavActions');
+        if (box) {
+          box.innerHTML = `
+            <a class="rx-btn sm" href="/account/profile" title="Gérer mes informations">
+              <span style="display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:${u.avatar_color || '#6366f1'};color:#fff;font-size:.68rem;font-weight:800">${u.initials || 'U'}</span>
+              <span>${(u.display_name || u.username || 'Mon compte').replace(/</g, '&lt;')}</span>
+            </a>
+            <a class="rx-btn sm primary" href="/__sc/">Cloneur</a>
+          `;
+        }
+      } catch {}
+    })();
+
+    // Live cloning progress bar on home.html (shared via localStorage)
+    const homeDock = document.getElementById('homeCloneDock');
+    const HOME_MAX_SEC = 7 * 60;
+    function getStoredJobs() {
+      try { return JSON.parse(localStorage.getItem('sc_active_jobs') || '[]'); } catch { return []; }
+    }
+    function setStoredJobs(list) {
+      try { localStorage.setItem('sc_active_jobs', JSON.stringify(list)); } catch {}
+    }
+    function renderHomeDock(jobs) {
+      if (!homeDock) return;
+      if (!jobs.length) { homeDock.innerHTML = ''; return; }
+      homeDock.innerHTML = jobs.map(j => {
+        const esc = s => String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+        const done = j.status === 'completed';
+        const fail = j.status === 'failed';
+        const label = done ? 'Clonage terminé !' : (fail ? 'Échec du clonage' : (j.message || 'Clonage en cours...'));
+        return `
+          <div class="clone-bar-card">
+            <div class="clone-bar-top">
+              <span class="clone-bar-url">${esc(j.url)}</span>
+              <span class="clone-bar-pct">${j.pct || 0}%</span>
+            </div>
+            <div class="clone-bar-track"><div class="clone-bar-fill" style="width:${j.pct || 0}%"></div></div>
+            <div class="clone-bar-msg">
+              <span>${esc(label)}</span>
+              <span style="display:flex;gap:8px">
+                ${done && j.siteId ? `<a class="rx-btn sm primary" href="/__sc/studio/${encodeURIComponent(j.siteId)}">Ouvrir le Studio</a>` : ''}
+                <a class="rx-btn sm" href="/__sc/">Voir le Cloneur</a>
+              </span>
+            </div>
+          </div>`;
+      }).join('');
+    }
+    async function pollHomeJobs() {
+      let jobs = getStoredJobs();
+      if (!jobs.length) { renderHomeDock([]); return; }
+      let changed = false;
+      for (const j of jobs) {
+        if (j.status === 'completed' || j.status === 'failed') continue;
+        try {
+          const r = await fetch(`/__sc/api/status/${encodeURIComponent(j.jobId)}`);
+          if (!r.ok) { j.status = 'failed'; changed = true; continue; }
+          const data = await r.json();
+          j.status = data.status;
+          if (data.site_id) j.siteId = data.site_id;
+          const p = data.progress || {};
+          const elapsed = Math.floor((Date.now() - (j.start || Date.now())) / 1000);
+          const localPct = Math.min(95, Math.round((elapsed / HOME_MAX_SEC) * 100));
+          if (data.status === 'running' || data.status === 'queued') {
+            const serverPct = Math.min(95, Math.round(((p.current || 0) / Math.max(1, p.total || 1000)) * 100));
+            j.pct = data.status === 'queued' ? Math.max(4, j.pct || 4) : Math.max(serverPct, localPct);
+            j.message = p.message || 'Clonage en cours...';
+          } else if (data.status === 'completed') {
+            j.pct = 100;
+            j.message = 'Clonage terminé !';
+          } else if (data.status === 'failed') {
+            j.message = data.error || 'Échec du clonage';
+          }
+          changed = true;
+        } catch {}
+      }
+      if (changed) setStoredJobs(jobs);
+      renderHomeDock(jobs);
+      if (jobs.some(j => j.status === 'running' || j.status === 'queued')) {
+        setTimeout(pollHomeJobs, 1500);
+      }
+    }
+    pollHomeJobs();
+
+    document.getElementById('urlForm').addEventListener('submit', async e => {
       e.preventDefault();
       const u = normalizeUrl(input.value);
-      location.href = u ? `/__sc/?clone=${encodeURIComponent(u)}` : '/__sc/';
+      if (!u) { location.href = '/__sc/'; return; }
+      try {
+        const res = await fetch('/__sc/api/clone', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: u, crawl_all_pages: true, max_pages: 60, rea_mode: false }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401 || data.error_code === 'AUTH_REQUIRED') {
+          location.href = `/account/register?next=${encodeURIComponent('/__sc/?clone=' + encodeURIComponent(u))}`;
+          return;
+        }
+        if (data.job_id) {
+          input.value = '';
+          const jobs = getStoredJobs().filter(x => x.status === 'running' || x.status === 'queued');
+          jobs.unshift({
+            jobId: data.job_id,
+            siteId: data.site_id || '',
+            url: u,
+            start: Date.now(),
+            status: 'queued',
+            pct: 4,
+            message: 'Initialisation du clonage...'
+          });
+          setStoredJobs(jobs);
+          renderHomeDock(jobs);
+          setTimeout(pollHomeJobs, 1000);
+          return;
+        }
+      } catch {}
+      location.href = `/__sc/?clone=${encodeURIComponent(u)}`;
     });
 
     // 4. Cloned site screenshots orbiting & being pulled into the Black Hole

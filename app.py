@@ -17,6 +17,7 @@ from datetime import datetime
 from pathlib import Path
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 import hmac
+from concurrent.futures import ThreadPoolExecutor
 from flask import Flask, request, jsonify, render_template, send_file, Response, redirect
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -26,25 +27,57 @@ if hasattr(sys.stdout, "reconfigure"):
     except Exception:
         pass
 
-from cloner import clone_site
+from cloner import clone_site, free_memory_mb
 from jobstore import JobStore
 from site_server import resolve, resolve_post, make_server
 from studio import init_studio
 from store import init_store
+from accounts import init_accounts
 
 app = Flask(__name__, template_folder="templates", static_folder="static", static_url_path="/__sc/static")
 app.config["TEMPLATES_AUTO_RELOAD"] = True
 
+def _load_secret_key(base_dir: Path) -> str:
+    env_key = (os.environ.get("SECRET_KEY") or os.environ.get("FLASK_SECRET_KEY") or "").strip()
+    if env_key:
+        return env_key
+    secret_file = base_dir / "data" / ".flask_secret"
+    secret_file.parent.mkdir(parents=True, exist_ok=True)
+    if secret_file.is_file():
+        return secret_file.read_text(encoding="utf-8").strip()
+    import secrets as _secrets
+    key = _secrets.token_hex(32)
+    secret_file.write_text(key, encoding="utf-8")
+    return key
+
 BASE_DIR = Path(__file__).resolve().parent
+app.secret_key = _load_secret_key(BASE_DIR)
 CLONED_DIR = Path(os.environ.get("CLONED_DIR") or (BASE_DIR / "cloned_sites"))
 MANIFEST_FILE = CLONED_DIR / "manifest.json"
 
 CLONED_DIR.mkdir(parents=True, exist_ok=True)
 
-# Online mode (Render): password protection + previews served by Flask itself
-ONLINE = bool(os.environ.get("RENDER") or os.environ.get("APP_PASSWORD"))
+# Online mode (Render / Hugging Face Spaces / Docker): previews served by Flask itself
+ONLINE = bool(
+    os.environ.get("RENDER")
+    or os.environ.get("SPACE_ID")
+    or os.environ.get("IS_CONTAINERIZED")
+    or os.environ.get("APP_PASSWORD")
+)
 APP_USER = os.environ.get("APP_USER", "admin")
 APP_PASSWORD = os.environ.get("APP_PASSWORD", "")
+
+_PUBLIC_PREFIXES = (
+    "/shop/p/",
+    "/shop/success",
+    "/shop/webhook",
+    "/shop/download/",
+    "/shop/media/",
+    "/__sc/static/",
+    "/preview/",
+    "/account/",
+)
+
 
 @app.before_request
 def require_auth():
@@ -52,6 +85,11 @@ def require_auth():
         return None
     if not APP_PASSWORD:
         return None  # No password configured -> open access
+    path = request.path or "/"
+    # Public storefront, Stripe webhooks, downloads, static assets and live demos stay accessible
+    # while /shop/admin enforces its own Basic Auth (STORE_ADMIN_PASSWORD or APP_PASSWORD).
+    if path in ("/shop", "/shop/") or path.startswith(_PUBLIC_PREFIXES):
+        return None
     auth = request.authorization
     ok = bool(
         auth and auth.password
@@ -72,8 +110,16 @@ JOBS_DB = Path(os.environ.get("JOBS_DB") or (BASE_DIR / "data" / "jobs.sqlite"))
 jobs = JobStore(JOBS_DB, stale_after=float(os.environ.get("JOBS_STALE_SECONDS", "120")))
 jobs.reconcile_stale()
 active_servers = {}  # site_id -> {"port": port, "httpd": server_instance, "thread": thread}
+_manifest_lock = threading.RLock()
+MAX_CONCURRENT_CLONES = max(2, min(6, int(os.environ.get("CLONER_MAX_CONCURRENT_JOBS") or ((free_memory_mb() or 4096) // 1200))))
+_clone_pool = ThreadPoolExecutor(max_workers=MAX_CONCURRENT_CLONES, thread_name_prefix="clone")
 
 def load_manifest():
+    with _manifest_lock:
+        return _load_manifest_unlocked()
+
+
+def _load_manifest_unlocked():
     manifest = {}
     if MANIFEST_FILE.exists():
         try:
@@ -131,11 +177,14 @@ def load_manifest():
     return manifest
 
 def save_manifest(data):
-    try:
-        with open(MANIFEST_FILE, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
-    except Exception as e:
-        print(f"Error saving manifest: {e}")
+    with _manifest_lock:
+        try:
+            tmp = MANIFEST_FILE.with_suffix(".tmp")
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2)
+            os.replace(tmp, MANIFEST_FILE)
+        except Exception as e:
+            print(f"Error saving manifest: {e}")
 
 def find_free_port(start_port=4000, end_port=4999):
     for port in range(start_port, end_port):
@@ -154,7 +203,7 @@ def serve_active_clone():
     path = request.path
     if path in ("/__sc/home", "/__sc/", "/shop"):
         return None
-    if path.startswith(("/__sc/", "/preview/", "/shop/")):
+    if path.startswith(("/__sc/", "/preview/", "/shop/", "/account/")):
         return None
     sid = request.cookies.get(SITE_COOKIE)
     if not sid or not (CLONED_DIR / sid).is_dir():
@@ -177,12 +226,21 @@ def home_page():
 
 @app.route("/__sc/")
 def index():
-    resp = Response(render_template("index.html"), mimetype="text/html")
+    from store import get_settings
+    dl_ok = get_settings().get("downloads_enabled") == "1"
+    resp = Response(render_template("index.html", downloads_enabled=dl_ok), mimetype="text/html")
     resp.delete_cookie(SITE_COOKIE, path="/")
     return resp
 
 @app.route("/__sc/api/clone", methods=["POST"])
 def start_clone():
+    from flask import session as _flask_session
+    if not app.config.get("TESTING") and not _flask_session.get("user_id"):
+        return jsonify({
+            "error": "Crée un compte ou connecte-toi pour cloner un site.",
+            "error_code": "AUTH_REQUIRED",
+            "login_url": "/account/register?next=/__sc/",
+        }), 401
     data = request.get_json() or {}
     url = data.get("url", "").strip()
     if not url:
@@ -204,12 +262,15 @@ def start_clone():
         job_id,
         site_id=site_id,
         url=url,
+        status="queued",
         payload={"crawl_all_pages": crawl_all_pages, "max_pages": max_pages,
                  "rea_mode": rea_mode},
-        progress={"current": 0, "total": 10, "message": "Initialisation du pipeline de clonage..."},
+        progress={"current": 0, "total": 1000, "message": "En file d'attente..."},
     )
 
     def worker():
+        jobs.update(job_id, status="running", progress={"current": 0, "total": 1000, "message": "Initialisation du pipeline de clonage..."})
+
         def update_progress(current, total, message):
             jobs.update(job_id, progress={"current": current, "total": total, "message": message})
 
@@ -223,27 +284,33 @@ def start_clone():
                 rea_mode=rea_mode,
             )
             if res.get("success"):
-                manifest = load_manifest()
-                manifest[site_id] = {
-                    "id": site_id,
-                    "title": res.get("title") or domain,
-                    "url": url,
-                    "date": datetime.now().strftime("%Y-%m-%d %H:%M"),
-                    "total_pages": res.get("total_pages", 1),
-                    "total_files": res.get("total_files", 0),
-                    "total_size": res.get("total_size", 0),
-                    "has_rea": bool(res.get("has_rea")),
-                    "folder": str(dest_dir)
-                }
-                save_manifest(manifest)
+                with _manifest_lock:
+                    manifest = load_manifest()
+                    manifest[site_id] = {
+                        "id": site_id,
+                        "title": res.get("title") or domain,
+                        "url": url,
+                        "date": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                        "total_pages": res.get("total_pages", 1),
+                        "total_files": res.get("total_files", 0),
+                        "total_size": res.get("total_size", 0),
+                        "has_rea": bool(res.get("has_rea")),
+                        "folder": str(dest_dir)
+                    }
+                    save_manifest(manifest)
+                try:
+                    with app.app_context():
+                        from store import sync_all_cloned_sites_to_store
+                        sync_all_cloned_sites_to_store()
+                except Exception:
+                    pass
                 jobs.update(job_id, status="completed", result=res)
             else:
                 jobs.update(job_id, status="failed", error=res.get("error", "Unknown error"))
         except Exception as e:
             jobs.update(job_id, status="failed", error=str(e))
 
-    thread = threading.Thread(target=worker, daemon=True)
-    thread.start()
+    _clone_pool.submit(worker)
 
     return jsonify({"job_id": job_id, "status": "started", "site_id": site_id})
 
@@ -358,6 +425,9 @@ def stop_serve(site_id):
 
 @app.route("/__sc/api/sites/<site_id>/download", methods=["GET"])
 def download_zip(site_id):
+    from store import get_settings
+    if get_settings().get("downloads_enabled") != "1":
+        return jsonify({"error": "Le téléchargement du code est désactivé pour le moment."}), 403
     dest_dir = CLONED_DIR / site_id
     if not dest_dir.exists():
         return jsonify({"error": "Site not found"}), 404
@@ -395,6 +465,9 @@ def delete_site(site_id):
 
 @app.route("/__sc/api/sites/<site_id>/publish", methods=["POST"])
 def publish_github(site_id):
+    from store import get_settings
+    if get_settings().get("downloads_enabled") != "1":
+        return jsonify({"error": "L'export du code est désactivé pour le moment."}), 403
     dest_dir = CLONED_DIR / site_id
     if not dest_dir.exists():
         return jsonify({"error": "Site directory not found"}), 404
@@ -428,7 +501,14 @@ def publish_github(site_id):
         return jsonify({"error": str(e)}), 500
 
 init_studio(app, CLONED_DIR=CLONED_DIR, find_free_port=find_free_port)
-init_store(app)
+init_accounts(app)
+init_store(
+    app,
+    get_sites=load_manifest,
+    get_jobs=lambda: jobs.values(limit=50),
+    get_active_servers=lambda: active_servers,
+    cloned_dir=CLONED_DIR,
+)
 app.config.setdefault("SESSION_COOKIE_HTTPONLY", True)
 app.config.setdefault("SESSION_COOKIE_SAMESITE", "Lax")
 if ONLINE or os.environ.get("PUBLIC_URL", "").startswith("https://"):

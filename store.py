@@ -20,15 +20,19 @@ Variables d'environnement :
     SMTP_HOST / SMTP_PORT / SMTP_USER / SMTP_PASSWORD / SMTP_FROM   envoi du reçu
 """
 
+import csv
 import hmac
+import io
 import ipaddress
 import os
 import re
 import secrets
+import shutil
 import smtplib
 import sqlite3
 import time
 import unicodedata
+import zipfile
 from contextlib import closing
 from datetime import datetime
 from email.message import EmailMessage
@@ -107,7 +111,82 @@ def _init_db():
                 paid_at INTEGER
             );
             CREATE INDEX IF NOT EXISTS orders_product ON orders(product_id);
+            CREATE TABLE IF NOT EXISTS clients (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT UNIQUE NOT NULL,
+                name TEXT NOT NULL DEFAULT '',
+                company TEXT NOT NULL DEFAULT '',
+                phone TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'client',
+                notes TEXT NOT NULL DEFAULT '',
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL DEFAULT ''
+            );
             """
+        )
+        # Safe additive migrations for existing store.db files
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(products)").fetchall()}
+        if "category" not in cols:
+            conn.execute("ALTER TABLE products ADD COLUMN category TEXT NOT NULL DEFAULT 'Template'")
+        if "source_site_id" not in cols:
+            conn.execute("ALTER TABLE products ADD COLUMN source_site_id TEXT NOT NULL DEFAULT ''")
+
+
+DEFAULT_SETTINGS = {
+    "brand_name": "SiteCloner Studio",
+    "hero_badge": "Templates & Sites 3D · livraison instantanée",
+    "hero_title": "Des sites web d'exception, prêts à lancer.",
+    "hero_subtitle": "Templates 3D, landing pages haute conversion et packs créés sur mesure. Paiement sécurisé, téléchargement immédiat, zéro compte à créer.",
+    "announcement": "",
+    "theme": "blue",
+    "support_email": "",
+    "footer_text": "Boutique indépendante · produits numériques livrés instantanément.",
+    "maintenance": "0",
+    "downloads_enabled": "0",
+}
+
+
+def get_settings():
+    out = dict(DEFAULT_SETTINGS)
+    try:
+        if current_app.config.get("TESTING"):
+            out["downloads_enabled"] = "1"
+    except RuntimeError:
+        pass
+    try:
+        with closing(_connect()) as conn:
+            for row in conn.execute("SELECT key, value FROM settings"):
+                out[row["key"]] = row["value"]
+    except Exception:
+        pass
+    return out
+
+
+def save_settings(updates):
+    with closing(_connect()) as conn, conn:
+        for k, v in updates.items():
+            if k in DEFAULT_SETTINGS:
+                conn.execute(
+                    "INSERT INTO settings (key, value) VALUES (?, ?)"
+                    " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    (k, str(v if v is not None else "")),
+                )
+
+
+def _upsert_client_from_order(email):
+    email = (email or "").strip().lower()
+    if not email or not EMAIL_RE.match(email):
+        return
+    now = int(time.time())
+    with closing(_connect()) as conn, conn:
+        conn.execute(
+            "INSERT INTO clients (email, status, created_at, updated_at)"
+            " VALUES (?, 'client', ?, ?) ON CONFLICT(email) DO UPDATE SET updated_at = excluded.updated_at",
+            (email, now, now),
         )
 
 
@@ -123,15 +202,23 @@ def _store_context():
     return {
         "store_link_ttl": os.environ.get("STORE_LINK_TTL_DAYS", "7"),
         "store_max_downloads": os.environ.get("STORE_MAX_DOWNLOADS", "10"),
+        "store_settings": get_settings(),
+        "is_store_admin": _is_admin_request(),
     }
 
 
-def init_store(app, data_dir=None):
+def init_store(app, data_dir=None, get_sites=None, get_jobs=None, get_active_servers=None, cloned_dir=None):
     """Monte la boutique sur `app`. `data_dir` force le stockage (tests)."""
     base = Path(data_dir) if data_dir else Path(
         os.environ.get("STORE_DATA_DIR") or (Path(app.root_path) / "data" / "store")
     )
     app.config["STORE_DIR"] = base
+    app.config["STORE_PROVIDERS"] = {
+        "get_sites": get_sites,
+        "get_jobs": get_jobs,
+        "get_active_servers": get_active_servers,
+        "cloned_dir": Path(cloned_dir) if cloned_dir else None,
+    }
     app.config.setdefault(
         "MAX_CONTENT_LENGTH",
         int(os.environ.get("STORE_MAX_UPLOAD_MB", "512")) * 1024 * 1024,
@@ -236,12 +323,18 @@ def _admin_password():
     return (
         os.environ.get("STORE_ADMIN_PASSWORD")
         or os.environ.get("ADMIN_PASSWORD")
+        or os.environ.get("APP_PASSWORD")
         or ""
     ).strip()
 
 
 def _admin_user():
-    return (os.environ.get("STORE_ADMIN_USER") or os.environ.get("ADMIN_USER") or "admin").strip()
+    return (
+        os.environ.get("STORE_ADMIN_USER")
+        or os.environ.get("ADMIN_USER")
+        or os.environ.get("APP_USER")
+        or "admin"
+    ).strip()
 
 
 def _is_local_request():
@@ -330,14 +423,18 @@ def list_products(include_hidden=False):
 
 def _create_order(product, email=""):
     now = int(time.time())
+    clean_email = (email or "").strip()
     with closing(_connect()) as conn, conn:
         cur = conn.execute(
             "INSERT INTO orders (product_id, email, amount_cents, currency, status, created_at)"
             " VALUES (?, ?, ?, ?, 'pending', ?)",
-            (product["id"], (email or "").strip(), product["price_cents"],
+            (product["id"], clean_email, product["price_cents"],
              product["currency"], now),
         )
-        return cur.lastrowid
+        oid = cur.lastrowid
+    if clean_email:
+        _upsert_client_from_order(clean_email)
+    return oid
 
 
 def fulfill_order(order_id):
@@ -362,6 +459,8 @@ def fulfill_order(order_id):
             "SELECT * FROM products WHERE id = ?", (order["product_id"],)
         ).fetchone()
     result = dict(order)
+    if result.get("email"):
+        _upsert_client_from_order(result["email"])
     if product:
         result["product_title"] = product["title"]
         if newly_paid:
@@ -416,28 +515,59 @@ def _save_upload(file_storage, folder):
 
 @store_bp.route("/")
 def index():
+    settings = get_settings()
+    is_admin = _is_admin_request()
+    if settings.get("maintenance") == "1" and not is_admin:
+        return render_template(
+            "store_index.html",
+            products=[],
+            categories=[],
+            admin=False,
+            maintenance=True,
+        ), 503
     products = list_products()
+    categories = sorted({
+        (p.get("category") or "Template").strip()
+        for p in products
+        if (p.get("category") or "").strip()
+    })
     return render_template(
-        "store_index.html", products=products, admin=_is_admin_request()
+        "store_index.html",
+        products=products,
+        categories=categories,
+        admin=is_admin,
+        maintenance=False,
     )
 
 
 @store_bp.route("/p/<slug>")
 def product_page(slug):
-    product = get_product(slug, include_hidden=_is_admin_request())
+    settings = get_settings()
+    is_admin = _is_admin_request()
+    if settings.get("maintenance") == "1" and not is_admin:
+        return render_template(
+            "store_index.html",
+            products=[],
+            categories=[],
+            admin=False,
+            maintenance=True,
+        ), 503
+    product = get_product(slug, include_hidden=is_admin)
     if not product:
         abort(404)
     return render_template(
         "store_product.html",
         product=product,
         stripe_ready=_stripe_ready(),
-        admin=_is_admin_request(),
+        admin=is_admin,
     )
 
 
 @store_bp.route("/p/<slug>/free", methods=["POST"])
 def free_download(slug):
     _guard_post()
+    if get_settings().get("downloads_enabled") != "1":
+        abort(403, "Le téléchargement du code source est temporairement désactivé.")
     product = get_product(slug)
     if not product:
         abort(404)
@@ -452,6 +582,8 @@ def free_download(slug):
 @store_bp.route("/p/<slug>/buy", methods=["POST"])
 def buy(slug):
     _guard_post()
+    if get_settings().get("downloads_enabled") != "1":
+        abort(403, "Le téléchargement du code source est temporairement désactivé.")
     product = get_product(slug)
     if not product:
         abort(404)
@@ -592,6 +724,12 @@ def webhook():
 
 @store_bp.route("/download/<token>")
 def download(token):
+    if get_settings().get("downloads_enabled") != "1":
+        return render_template(
+            "store_success.html",
+            state="error",
+            message="Le téléchargement du code source est temporairement désactivé. Seul l'aperçu en ligne est disponible.",
+        ), 403
     with closing(_connect()) as conn:
         row = conn.execute(
             "SELECT o.*, p.title AS product_title, p.file AS product_file,"
@@ -647,7 +785,7 @@ def _admin_products():
     return list_products(include_hidden=True)
 
 
-def _admin_orders(limit=100):
+def _admin_orders(limit=200):
     with closing(_connect()) as conn:
         rows = conn.execute(
             "SELECT o.*, p.title AS product_title, p.slug AS product_slug FROM orders o"
@@ -658,15 +796,392 @@ def _admin_orders(limit=100):
     return [dict(r) for r in rows]
 
 
+def _sync_clients_from_orders():
+    now = int(time.time())
+    with closing(_connect()) as conn, conn:
+        rows = conn.execute(
+            "SELECT DISTINCT lower(trim(email)) AS em FROM orders WHERE trim(email) != ''"
+        ).fetchall()
+        for r in rows:
+            em = r["em"]
+            if em and EMAIL_RE.match(em):
+                conn.execute(
+                    "INSERT OR IGNORE INTO clients (email, status, created_at, updated_at)"
+                    " VALUES (?, 'client', ?, ?)",
+                    (em, now, now),
+                )
+
+
+def _admin_clients():
+    _sync_clients_from_orders()
+    with closing(_connect()) as conn:
+        rows = conn.execute(
+            """
+            SELECT c.*,
+                   COUNT(o.id) AS orders_count,
+                   SUM(CASE WHEN o.status = 'paid' THEN 1 ELSE 0 END) AS paid_orders,
+                   COALESCE(SUM(CASE WHEN o.status = 'paid' THEN o.amount_cents ELSE 0 END), 0) AS total_cents,
+                   MAX(o.created_at) AS last_order_at
+            FROM clients c
+            LEFT JOIN orders o ON lower(trim(o.email)) = lower(trim(c.email))
+            GROUP BY c.id
+            ORDER BY total_cents DESC, c.updated_at DESC
+            """
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def _cloned_sites_for_admin(products):
+    providers = current_app.config.get("STORE_PROVIDERS") or {}
+    get_sites = providers.get("get_sites")
+    get_active_servers = providers.get("get_active_servers")
+    cloned_dir = providers.get("cloned_dir")
+    if not callable(get_sites):
+        return []
+    try:
+        manifest = get_sites() or {}
+    except Exception:
+        manifest = {}
+    try:
+        active = (get_active_servers() if callable(get_active_servers) else {}) or {}
+    except Exception:
+        active = {}
+    by_source = {}
+    for p in products:
+        sid = (p.get("source_site_id") or "").strip()
+        if sid:
+            by_source[sid] = p
+
+    sites = []
+    for site_id, info in manifest.items():
+        item = dict(info) if isinstance(info, dict) else {}
+        item["id"] = site_id
+        srv = active.get(site_id)
+        item["active_port"] = srv.get("port") if isinstance(srv, dict) else None
+        has_cover = False
+        if cloned_dir:
+            sdir = Path(cloned_dir) / site_id
+            has_cover = _find_site_cover(sdir) is not None
+        item["has_cover"] = has_cover
+        item["linked_product"] = by_source.get(site_id)
+        sites.append(item)
+    sites.sort(key=lambda s: str(s.get("cloned_at") or ""), reverse=True)
+    return sites
+
+
+def _jobs_for_admin():
+    providers = current_app.config.get("STORE_PROVIDERS") or {}
+    get_jobs = providers.get("get_jobs")
+    if not callable(get_jobs):
+        return []
+    try:
+        items = list(get_jobs() or [])
+    except Exception:
+        return []
+    items.sort(key=lambda j: str(j.get("created_at") or j.get("started_at") or ""), reverse=True)
+    return items[:40]
+
+
+def _admin_stats(products, orders, clients, cloned_sites, jobs):
+    paid = [o for o in orders if o.get("status") == "paid"]
+    pending = [o for o in orders if o.get("status") != "paid"]
+    revenue_cents = sum(int(o.get("amount_cents") or 0) for o in paid)
+    total_downloads = sum(int(o.get("downloads") or 0) for o in orders)
+    published_products = sum(1 for p in products if p.get("published"))
+    running_servers = sum(1 for s in cloned_sites if s.get("active_port"))
+    published_sites = sum(1 for s in cloned_sites if s.get("linked_product"))
+    active_jobs = sum(1 for j in jobs if j.get("status") in ("running", "queued", "cloning"))
+    vip_clients = sum(1 for c in clients if c.get("status") == "vip")
+    cur = currency_default()
+    return {
+        "revenue_cents": revenue_cents,
+        "revenue_formatted": format_money(revenue_cents, cur) if revenue_cents else "0,00 €",
+        "paid_orders": len(paid),
+        "pending_orders": len(pending),
+        "total_orders": len(orders),
+        "total_downloads": total_downloads,
+        "published_products": published_products,
+        "draft_products": len(products) - published_products,
+        "total_products": len(products),
+        "total_clients": len(clients),
+        "vip_clients": vip_clients,
+        "total_sites": len(cloned_sites),
+        "running_servers": running_servers,
+        "published_sites": published_sites,
+        "active_jobs": active_jobs,
+        "total_jobs": len(jobs),
+    }
+
+
+def _readiness_checks(products, settings):
+    has_pw = bool(_admin_password())
+    has_stripe = _stripe_ready()
+    has_webhook = bool((os.environ.get("STRIPE_WEBHOOK_SECRET") or "").strip())
+    pub_url = (os.environ.get("PUBLIC_URL") or "").strip()
+    has_public_url = bool(pub_url)
+    has_smtp = bool((os.environ.get("SMTP_HOST") or "").strip())
+    has_live_product = any(p.get("published") and p.get("file") for p in products)
+    not_maintenance = settings.get("maintenance") != "1"
+
+    checks = [
+        {
+            "key": "password",
+            "label": "Mot de passe administrateur actif",
+            "ok": has_pw,
+            "severity": "required",
+            "env": "STORE_ADMIN_PASSWORD ou APP_PASSWORD",
+            "hint": "Protège /shop/admin et le cloneur avant toute mise en ligne publique.",
+        },
+        {
+            "key": "product",
+            "label": "Au moins 1 produit publié avec fichier livrable",
+            "ok": has_live_product,
+            "severity": "required",
+            "env": "Onglet Sites clonés ou Produits",
+            "hint": "Publie un site cloné en 1 clic ou ajoute un fichier ZIP sur un produit.",
+        },
+        {
+            "key": "stripe",
+            "label": "Paiement Stripe configuré",
+            "ok": has_stripe,
+            "severity": "required",
+            "env": "STRIPE_SECRET_KEY (sk_test_... pour tester, sk_live_... en prod)",
+            "hint": "Permet le paiement carte bancaire et Apple Pay / Google Pay.",
+        },
+        {
+            "key": "webhook",
+            "label": "Webhook Stripe sécurisé",
+            "ok": has_webhook,
+            "severity": "recommended",
+            "env": "STRIPE_WEBHOOK_SECRET → /shop/webhook",
+            "hint": "Garantit la livraison même si l'acheteur ferme son navigateur après paiement.",
+        },
+        {
+            "key": "public_url",
+            "label": "Domaine public (HTTPS) renseigné",
+            "ok": has_public_url,
+            "severity": "recommended",
+            "env": "PUBLIC_URL=https://ton-domaine.com",
+            "hint": "Utilisé pour les retours Stripe et les liens de téléchargement par email.",
+        },
+        {
+            "key": "smtp",
+            "label": "Envoi automatique des reçus par email",
+            "ok": has_smtp,
+            "severity": "recommended",
+            "env": "SMTP_HOST / SMTP_PORT / SMTP_USER / SMTP_PASSWORD / SMTP_FROM",
+            "hint": "Envoie automatiquement le lien de téléchargement après chaque vente.",
+        },
+        {
+            "key": "maintenance",
+            "label": "Boutique ouverte aux visiteurs",
+            "ok": not_maintenance,
+            "severity": "required",
+            "env": "Onglet Paramètres → Mode maintenance",
+            "hint": "Désactive le mode maintenance lorsque tu es prêt à accueillir tes clients.",
+        },
+    ]
+    passed = sum(1 for c in checks if c["ok"])
+    score = int(round((passed / len(checks)) * 100)) if checks else 100
+    return checks, score
+
+
+def _package_cloned_site_zip(site_dir, dest_zip):
+    site_dir = Path(site_dir).resolve()
+    skip_dirs = {".git", "__pycache__", "node_modules"}
+    with zipfile.ZipFile(dest_zip, "w", zipfile.ZIP_DEFLATED) as zf:
+        for root, dirs, files in os.walk(site_dir):
+            dirs[:] = [d for d in dirs if d not in skip_dirs]
+            for fn in files:
+                if fn.endswith(".pyc"):
+                    continue
+                full = Path(root) / fn
+                rel = full.relative_to(site_dir)
+                zf.write(full, str(rel))
+
+
+def _categorize_cloned_site(site_id, info):
+    """Classe automatiquement un site cloné dans une catégorie claire pour la boutique."""
+    hay = " ".join([
+        str(site_id or ""),
+        str(info.get("title") or ""),
+        str(info.get("domain") or ""),
+        str(info.get("url") or ""),
+    ]).lower()
+    if any(k in hay for k in ("goutu", "restaurant", "bistro", "cafe", "food", "pizza", "sushi", "bakery", "kitchen", "sondaven", "hotel")):
+        return "Restaurant"
+    if any(k in hay for k in ("shop", "store", "boutique", "ecommerce", "sneaker", "nike", "fashion", "wear", "market")):
+        return "Boutique"
+    if any(k in hay for k in ("cartier", "lacoste", "landonorris", "pioneer", "cornrevolution", "igloo", "brand", "chanel", "dior", "apple")):
+        return "Site de marque"
+    if any(k in hay for k in ("lusion", "messenger", "resn", "threejs", "webgl", "3d", "punk", "tenyearsaway", "lisa", "unseen", "illoca", "experience", "immersi")):
+        return "Site immersif"
+    if any(k in hay for k in ("ai", "oryzo", "heronai", "monetize", "hydrowell", "edolus", "vectrfl", "saas", "software", "cloud", "tech", "data")):
+        return "SaaS & Tech"
+    if any(k in hay for k in ("folio", "portfolio", "architect", "design", "studio", "creative", "agency", "agence")):
+        return "Portfolio"
+    return "Site vitrine"
+
+
+def _find_site_cover(site_dir):
+    """Trouve la miniature d'un site cloné (cover.* à la racine ou _studio/thumbs/*.jpg)."""
+    site_dir = Path(site_dir)
+    for candidate in ("cover.jpg", "cover.png", "cover.webp"):
+        p = site_dir / candidate
+        if p.is_file():
+            return p
+    thumbs_dir = site_dir / "_studio" / "thumbs"
+    if thumbs_dir.is_dir():
+        for pref in ("index.jpg", "index.png", "home.jpg"):
+            p = thumbs_dir / pref
+            if p.is_file():
+                return p
+        for p in sorted(thumbs_dir.glob("*.jpg")):
+            if p.is_file():
+                return p
+        for p in sorted(thumbs_dir.glob("*.png")):
+            if p.is_file():
+                return p
+    return None
+
+
+def _publish_single_clone(site_id, info, site_dir, title=None, tagline=None, description=None,
+                          category=None, price_cents=2900, currency=None, demo_url=None, published=1,
+                          build_zip=None):
+    domain_or_id = (info.get("title") or info.get("domain") or site_id).strip()
+    title = (title or domain_or_id)[:120]
+    category = (category or _categorize_cloned_site(site_id, info)).strip()
+    tagline = (tagline or f"Template {category.lower()} complet prêt à déployer ({info.get('url') or domain_or_id}).")[:180]
+    description = (description or (
+        f"Pack complet incluant tout le code source HTML, CSS, JavaScript et les médias de {title}.\n"
+        f"Catégorie : {category}. Aperçu interactif disponible en ligne."
+    )).strip()
+    currency = (currency or currency_default()).lower()
+    demo_url = (demo_url or f"/preview/{site_id}/").strip()
+    now = int(time.time())
+
+    with closing(_connect()) as conn, conn:
+        existing = conn.execute(
+            "SELECT * FROM products WHERE source_site_id = ?", (site_id,)
+        ).fetchone()
+        if existing:
+            pid = existing["id"]
+            slug = existing["slug"]
+            conn.execute(
+                "UPDATE products SET title = ?, category = ?, tagline = ?, description = ?,"
+                " price_cents = ?, currency = ?, demo_url = ?, published = ?, updated_at = ?"
+                " WHERE id = ?",
+                (title, category, tagline, description, price_cents, currency,
+                 demo_url, published, now, pid),
+            )
+        else:
+            slug = _unique_slug(conn, title)
+            cur = conn.execute(
+                "INSERT INTO products (slug, title, category, tagline, description, price_cents,"
+                " currency, demo_url, published, position, source_site_id, created_at, updated_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)",
+                (slug, title, category, tagline, description, price_cents, currency,
+                 demo_url, published, site_id, now, now),
+            )
+            pid = cur.lastrowid
+
+    files_dir = _files_dir() / str(pid)
+    media_dir = _media_dir() / str(pid)
+    files_dir.mkdir(parents=True, exist_ok=True)
+    media_dir.mkdir(parents=True, exist_ok=True)
+
+    if build_zip is None:
+        build_zip = (get_settings().get("downloads_enabled") == "1")
+    zip_name = f"{slug}.zip"
+    zip_path = files_dir / zip_name
+    if build_zip and not zip_path.exists():
+        _package_cloned_site_zip(site_dir, zip_path)
+
+    cover_name = ""
+    src_cover = _find_site_cover(site_dir)
+    if src_cover:
+        cover_name = "cover" + src_cover.suffix.lower()
+        shutil.copy2(src_cover, media_dir / cover_name)
+
+    with closing(_connect()) as conn, conn:
+        if cover_name:
+            conn.execute(
+                "UPDATE products SET file = ?, download_name = ?, cover = ? WHERE id = ?",
+                (zip_name if zip_path.exists() else "", zip_name if zip_path.exists() else "", cover_name, pid),
+            )
+        elif zip_path.exists():
+            conn.execute(
+                "UPDATE products SET file = ?, download_name = ? WHERE id = ?",
+                (zip_name, zip_name, pid),
+            )
+    return pid
+
+
+def sync_all_cloned_sites_to_store(default_price_cents=2900):
+    """Publie tous les sites clonés dans la boutique et synchronise leurs miniatures."""
+    providers = current_app.config.get("STORE_PROVIDERS") or {}
+    cloned_dir = providers.get("cloned_dir")
+    get_sites = providers.get("get_sites")
+    if not cloned_dir or not callable(get_sites):
+        return 0
+    manifest = get_sites() or {}
+    base_cloned = Path(cloned_dir).resolve()
+    count = 0
+    for site_id, info in manifest.items():
+        if not isinstance(info, dict):
+            continue
+        site_dir = (base_cloned / site_id).resolve()
+        if base_cloned not in site_dir.parents or not site_dir.is_dir():
+            continue
+        has_html = (site_dir / "index.html").is_file() or next(site_dir.rglob("*.html"), None) is not None
+        if not has_html:
+            continue
+        with closing(_connect()) as conn:
+            exists = conn.execute(
+                "SELECT id, cover FROM products WHERE source_site_id = ?", (site_id,)
+            ).fetchone()
+        if exists:
+            if not exists["cover"]:
+                src_cover = _find_site_cover(site_dir)
+                if src_cover:
+                    media_dir = _media_dir() / str(exists["id"])
+                    media_dir.mkdir(parents=True, exist_ok=True)
+                    cover_name = "cover" + src_cover.suffix.lower()
+                    shutil.copy2(src_cover, media_dir / cover_name)
+                    with closing(_connect()) as conn, conn:
+                        conn.execute("UPDATE products SET cover = ? WHERE id = ?", (cover_name, exists["id"]))
+            continue
+        _publish_single_clone(site_id, info, site_dir, price_cents=default_price_cents)
+        count += 1
+    return count
+
+
 @store_bp.route("/admin")
 @admin_required
 def admin():
+    products = _admin_products()
+    orders = _admin_orders()
+    clients = _admin_clients()
+    cloned_sites = _cloned_sites_for_admin(products)
+    jobs = _jobs_for_admin()
+    settings = get_settings()
+    stats = _admin_stats(products, orders, clients, cloned_sites, jobs)
+    readiness, readiness_score = _readiness_checks(products, settings)
     return render_template(
         "store_admin.html",
-        products=_admin_products(),
-        orders=_admin_orders(),
+        products=products,
+        orders=orders,
+        clients=clients,
+        cloned_sites=cloned_sites,
+        jobs=jobs,
+        stats=stats,
+        readiness=readiness,
+        readiness_score=readiness_score,
+        settings=settings,
         stripe_ready=_stripe_ready(),
         currency=currency_default(),
+        public_base=_public_base(),
+        active_tab=request.args.get("tab") or "overview",
         ok=request.args.get("ok"),
         err=request.args.get("err"),
     )
@@ -676,6 +1191,7 @@ def _form_values():
     return {
         "title": (request.form.get("title") or "").strip(),
         "slug": (request.form.get("slug") or "").strip(),
+        "category": (request.form.get("category") or "Template").strip() or "Template",
         "tagline": (request.form.get("tagline") or "").strip(),
         "description": (request.form.get("description") or "").strip(),
         "price_cents": _parse_price(request.form.get("price")),
@@ -717,18 +1233,18 @@ def admin_create():
     _guard_post()
     values = _form_values()
     if not values["title"]:
-        return redirect(url_for("store.admin", err="Le titre est obligatoire."))
+        return redirect(url_for("store.admin", tab="products", err="Le titre est obligatoire."))
     if values["price_cents"] is None:
-        return redirect(url_for("store.admin", err="Prix invalide."))
+        return redirect(url_for("store.admin", tab="products", err="Prix invalide."))
 
     now = int(time.time())
     with closing(_connect()) as conn, conn:
         slug = _unique_slug(conn, values["slug"] or values["title"])
         cur = conn.execute(
-            "INSERT INTO products (slug, title, tagline, description, price_cents, currency,"
+            "INSERT INTO products (slug, title, category, tagline, description, price_cents, currency,"
             " demo_url, published, position, created_at, updated_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (slug, values["title"], values["tagline"], values["description"],
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (slug, values["title"], values["category"], values["tagline"], values["description"],
              values["price_cents"], values["currency"], values["demo_url"],
              values["published"], _parse_int(values["position"]), now, now),
         )
@@ -743,7 +1259,129 @@ def admin_create():
             (values.get("cover", ""), values.get("file", ""),
              values.get("download_name", ""), pid),
         )
-    return redirect(url_for("store.admin", ok=f"« {values['title']} » créé."))
+    return redirect(url_for("store.admin", tab="products", ok=f"« {values['title']} » créé."))
+
+
+@store_bp.route("/admin/products/<int:pid>/toggle", methods=["POST"])
+@admin_required
+def admin_product_toggle(pid):
+    _guard_post()
+    product = get_product_by_id(pid)
+    if not product:
+        abort(404)
+    new_state = 0 if product["published"] else 1
+    with closing(_connect()) as conn, conn:
+        conn.execute(
+            "UPDATE products SET published = ?, updated_at = ? WHERE id = ?",
+            (new_state, int(time.time()), pid),
+        )
+    label = "publié en boutique" if new_state else "passé en brouillon"
+    return redirect(url_for("store.admin", tab="products", ok=f"« {product['title']} » {label}."))
+
+
+@store_bp.route("/admin/publish-all-clones", methods=["POST"])
+@admin_required
+def admin_publish_all_clones():
+    _guard_post()
+    added = sync_all_cloned_sites_to_store()
+    return redirect(
+        url_for("store.admin", tab="products", ok=f"{added} nouveau(x) site(s) cloné(s) publié(s) dans la boutique.")
+    )
+
+
+@store_bp.route("/admin/from-clone/<site_id>", methods=["POST"])
+@admin_required
+def admin_from_clone(site_id):
+    _guard_post()
+    providers = current_app.config.get("STORE_PROVIDERS") or {}
+    cloned_dir = providers.get("cloned_dir")
+    get_sites = providers.get("get_sites")
+    if not cloned_dir or not callable(get_sites):
+        return redirect(url_for("store.admin", tab="sites", err="Catalogue des sites clonés indisponible."))
+
+    manifest = get_sites() or {}
+    info = manifest.get(site_id)
+    if not info:
+        return redirect(url_for("store.admin", tab="sites", err="Site cloné introuvable."))
+
+    base_cloned = Path(cloned_dir).resolve()
+    site_dir = (base_cloned / site_id).resolve()
+    if base_cloned not in site_dir.parents or not site_dir.is_dir():
+        return redirect(url_for("store.admin", tab="sites", err="Dossier du site introuvable."))
+
+    title = (request.form.get("title") or info.get("domain") or site_id).strip()
+    tagline = (request.form.get("tagline") or f"Template complet prêt à déployer ({info.get('domain') or site_id}).").strip()
+    description = (request.form.get("description") or (
+        f"Pack complet incluant tout le code source HTML, CSS, JavaScript et les médias de {title}.\n"
+        f"Prêt à personnaliser dans le Studio ou à héberger immédiatement sur Netlify, Vercel ou ton propre serveur."
+    )).strip()
+    category = (request.form.get("category") or "Site complet").strip() or "Site complet"
+    price_cents = _parse_price(request.form.get("price") or "29")
+    if price_cents is None:
+        return redirect(url_for("store.admin", tab="sites", err="Prix invalide."))
+    currency = (request.form.get("currency") or currency_default()).lower()
+    demo_url = (request.form.get("demo_url") or f"/preview/{site_id}/").strip()
+    published = 1 if request.form.get("published", "1") in ("1", "on", "true", "yes") else 0
+    now = int(time.time())
+
+    with closing(_connect()) as conn, conn:
+        existing = conn.execute(
+            "SELECT * FROM products WHERE source_site_id = ?", (site_id,)
+        ).fetchone()
+        if existing:
+            pid = existing["id"]
+            slug = existing["slug"]
+            conn.execute(
+                "UPDATE products SET title = ?, category = ?, tagline = ?, description = ?,"
+                " price_cents = ?, currency = ?, demo_url = ?, published = ?, updated_at = ?"
+                " WHERE id = ?",
+                (title, category, tagline, description, price_cents, currency,
+                 demo_url, published, now, pid),
+            )
+        else:
+            slug = _unique_slug(conn, title)
+            cur = conn.execute(
+                "INSERT INTO products (slug, title, category, tagline, description, price_cents,"
+                " currency, demo_url, published, position, source_site_id, created_at, updated_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)",
+                (slug, title, category, tagline, description, price_cents, currency,
+                 demo_url, published, site_id, now, now),
+            )
+            pid = cur.lastrowid
+
+    # Package ZIP directly into product deliverable folder
+    files_dir = _files_dir() / str(pid)
+    media_dir = _media_dir() / str(pid)
+    files_dir.mkdir(parents=True, exist_ok=True)
+    media_dir.mkdir(parents=True, exist_ok=True)
+
+    zip_name = f"{slug}.zip"
+    zip_path = files_dir / zip_name
+    _package_cloned_site_zip(site_dir, zip_path)
+
+    cover_name = ""
+    for candidate in ("cover.jpg", "cover.png", "cover.webp"):
+        src_cover = site_dir / candidate
+        if src_cover.is_file():
+            shutil.copy2(src_cover, media_dir / candidate)
+            cover_name = candidate
+            break
+
+    with closing(_connect()) as conn, conn:
+        if cover_name:
+            conn.execute(
+                "UPDATE products SET file = ?, download_name = ?, cover = ? WHERE id = ?",
+                (zip_name, zip_name, cover_name, pid),
+            )
+        else:
+            conn.execute(
+                "UPDATE products SET file = ?, download_name = ? WHERE id = ?",
+                (zip_name, zip_name, pid),
+            )
+
+    return redirect(
+        url_for("store.admin", tab="products", ok=f"« {title} » publié dans la boutique avec son archive ZIP.")
+    )
 
 
 @store_bp.route("/admin/products/<int:pid>/edit")
@@ -777,10 +1415,10 @@ def admin_product_update(pid):
     with closing(_connect()) as conn, conn:
         slug = _unique_slug(conn, values["slug"] or product["slug"], exclude_id=pid)
         conn.execute(
-            "UPDATE products SET slug = ?, title = ?, tagline = ?, description = ?,"
+            "UPDATE products SET slug = ?, title = ?, category = ?, tagline = ?, description = ?,"
             " price_cents = ?, currency = ?, demo_url = ?, published = ?, position = ?,"
             " updated_at = ? WHERE id = ?",
-            (slug, values["title"], values["tagline"], values["description"],
+            (slug, values["title"], values["category"], values["tagline"], values["description"],
              values["price_cents"], values["currency"], values["demo_url"],
              values["published"], _parse_int(values["position"]), int(time.time()), pid),
         )
@@ -794,7 +1432,7 @@ def admin_product_update(pid):
             (values.get("cover", product["cover"]), values.get("file", product["file"]),
              values.get("download_name", product["download_name"]), pid),
         )
-    return redirect(url_for("store.admin", ok="Produit mis à jour."))
+    return redirect(url_for("store.admin", tab="products", ok="Produit mis à jour."))
 
 
 @store_bp.route("/admin/products/<int:pid>/delete", methods=["POST"])
@@ -811,7 +1449,28 @@ def admin_product_delete(pid):
             for child in folder.iterdir():
                 child.unlink(missing_ok=True)
             folder.rmdir()
-    return redirect(url_for("store.admin", ok="Produit supprimé."))
+    return redirect(url_for("store.admin", tab="products", ok="Produit supprimé."))
+
+
+@store_bp.route("/admin/orders/create", methods=["POST"])
+@admin_required
+def admin_order_create():
+    _guard_post()
+    pid = _parse_int(request.form.get("product_id"))
+    email = (request.form.get("email") or "").strip()
+    mark_paid = request.form.get("mark_paid", "1") in ("1", "on", "true", "yes")
+    product = get_product_by_id(pid)
+    if not product:
+        return redirect(url_for("store.admin", tab="orders", err="Choisis un produit valide."))
+    if email and not EMAIL_RE.match(email):
+        return redirect(url_for("store.admin", tab="orders", err="Adresse email invalide."))
+    oid = _create_order(product, email)
+    if mark_paid:
+        fulfill_order(oid)
+        msg = f"Commande #{oid} créée et lien de téléchargement généré."
+    else:
+        msg = f"Commande #{oid} créée en attente."
+    return redirect(url_for("store.admin", tab="orders", ok=msg))
 
 
 @store_bp.route("/admin/orders/<int:oid>/mark-paid", methods=["POST"])
@@ -821,4 +1480,148 @@ def admin_mark_paid(oid):
     order = fulfill_order(oid)
     if not order:
         abort(404)
-    return redirect(url_for("store.admin", ok="Commande marquée payée, lien de téléchargement créé."))
+    return redirect(url_for("store.admin", tab="orders", ok="Commande marquée payée, lien de téléchargement créé."))
+
+
+@store_bp.route("/admin/orders/<int:oid>/refresh", methods=["POST"])
+@admin_required
+def admin_order_refresh(oid):
+    _guard_post()
+    now = int(time.time())
+    ttl = int(os.environ.get("STORE_LINK_TTL_DAYS", "7") or 7)
+    with closing(_connect()) as conn, conn:
+        row = conn.execute("SELECT * FROM orders WHERE id = ?", (oid,)).fetchone()
+        if not row:
+            abort(404)
+        token = row["token"] or secrets.token_urlsafe(32)
+        conn.execute(
+            "UPDATE orders SET status = 'paid', token = ?, token_expires = ?, downloads = 0,"
+            " paid_at = COALESCE(paid_at, ?) WHERE id = ?",
+            (token, now + ttl * 86400, now, oid),
+        )
+    return redirect(url_for("store.admin", tab="orders", ok=f"Lien de la commande #{oid} prolongé (+{ttl}j, compteur remis à 0)."))
+
+
+@store_bp.route("/admin/clients", methods=["POST"])
+@admin_required
+def admin_client_save():
+    _guard_post()
+    cid = _parse_int(request.form.get("id"))
+    email = (request.form.get("email") or "").strip().lower()
+    name = (request.form.get("name") or "").strip()
+    company = (request.form.get("company") or "").strip()
+    phone = (request.form.get("phone") or "").strip()
+    status = (request.form.get("status") or "client").strip().lower()
+    if status not in ("client", "vip", "prospect"):
+        status = "client"
+    notes = (request.form.get("notes") or "").strip()
+    if not email or not EMAIL_RE.match(email):
+        return redirect(url_for("store.admin", tab="clients", err="Adresse email client invalide."))
+
+    now = int(time.time())
+    with closing(_connect()) as conn, conn:
+        if cid:
+            conn.execute(
+                "UPDATE clients SET email = ?, name = ?, company = ?, phone = ?,"
+                " status = ?, notes = ?, updated_at = ? WHERE id = ?",
+                (email, name, company, phone, status, notes, now, cid),
+            )
+            msg = "Fiche client mise à jour."
+        else:
+            conn.execute(
+                "INSERT INTO clients (email, name, company, phone, status, notes, created_at, updated_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT(email) DO UPDATE SET name = excluded.name, company = excluded.company,"
+                " phone = excluded.phone, status = excluded.status, notes = excluded.notes,"
+                " updated_at = excluded.updated_at",
+                (email, name, company, phone, status, notes, now, now),
+            )
+            msg = f"Client {email} enregistré."
+    return redirect(url_for("store.admin", tab="clients", ok=msg))
+
+
+@store_bp.route("/admin/clients/<int:cid>/delete", methods=["POST"])
+@admin_required
+def admin_client_delete(cid):
+    _guard_post()
+    with closing(_connect()) as conn, conn:
+        conn.execute("DELETE FROM clients WHERE id = ?", (cid,))
+    return redirect(url_for("store.admin", tab="clients", ok="Client supprimé."))
+
+
+@store_bp.route("/admin/settings", methods=["POST"])
+@admin_required
+def admin_settings_save():
+    _guard_post()
+    theme = (request.form.get("theme") or "blue").strip().lower()
+    if theme not in ("blue", "violet", "emerald", "amber"):
+        theme = "blue"
+    updates = {
+        "brand_name": (request.form.get("brand_name") or DEFAULT_SETTINGS["brand_name"]).strip()[:80],
+        "hero_badge": (request.form.get("hero_badge") or "").strip()[:120],
+        "hero_title": (request.form.get("hero_title") or DEFAULT_SETTINGS["hero_title"]).strip()[:160],
+        "hero_subtitle": (request.form.get("hero_subtitle") or "").strip()[:400],
+        "announcement": (request.form.get("announcement") or "").strip()[:200],
+        "theme": theme,
+        "support_email": (request.form.get("support_email") or "").strip()[:120],
+        "footer_text": (request.form.get("footer_text") or "").strip()[:220],
+        "maintenance": "1" if request.form.get("maintenance") else "0",
+        "downloads_enabled": "1" if request.form.get("downloads_enabled") else "0",
+    }
+    save_settings(updates)
+    return redirect(url_for("store.admin", tab="settings", ok="Paramètres du site enregistrés."))
+
+
+@store_bp.route("/admin/export/orders.csv")
+@admin_required
+def admin_export_orders():
+    orders = _admin_orders(limit=5000)
+    buf = io.StringIO()
+    buf.write("\ufeff")
+    w = csv.writer(buf, delimiter=";")
+    w.writerow(["ID", "Date", "Produit", "Email", "Montant", "Devise", "Statut", "Téléchargements", "Lien"])
+    for o in orders:
+        link = download_url(o["token"]) if o.get("token") else ""
+        w.writerow([
+            o["id"],
+            _datetimeformat(o.get("created_at")),
+            o.get("product_title") or f"#{o.get('product_id')}",
+            o.get("email") or "",
+            f"{int(o.get('amount_cents') or 0) / 100:.2f}",
+            (o.get("currency") or "eur").upper(),
+            o.get("status") or "",
+            o.get("downloads") or 0,
+            link,
+        ])
+    return Response(
+        buf.getvalue(),
+        mimetype="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="commandes-sitecloner.csv"'},
+    )
+
+
+@store_bp.route("/admin/export/clients.csv")
+@admin_required
+def admin_export_clients():
+    clients = _admin_clients()
+    buf = io.StringIO()
+    buf.write("\ufeff")
+    w = csv.writer(buf, delimiter=";")
+    w.writerow(["ID", "Email", "Nom", "Entreprise", "Téléphone", "Statut", "Commandes payées", "Total dépensé", "Notes"])
+    for c in clients:
+        w.writerow([
+            c["id"],
+            c.get("email") or "",
+            c.get("name") or "",
+            c.get("company") or "",
+            c.get("phone") or "",
+            c.get("status") or "client",
+            c.get("paid_orders") or 0,
+            f"{int(c.get('total_cents') or 0) / 100:.2f}",
+            (c.get("notes") or "").replace("\n", " "),
+        ])
+    return Response(
+        buf.getvalue(),
+        mimetype="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="clients-sitecloner.csv"'},
+    )

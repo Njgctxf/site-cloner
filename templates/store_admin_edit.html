@@ -2,46 +2,65 @@
 {% block title %}Éditer · {{ product.title }}{% endblock %}
 {% block head %}
 <style>
-  .edit-wrap { max-width: 780px; margin: 0 auto; }
-  .panel { padding: 24px; }
-  .form-grid { display: grid; gap: 14px; }
+  .edit-wrap { max-width: 820px; margin: 0 auto; }
+  .panel {
+    padding: 26px;
+    border-radius: 20px;
+    border: 1px solid rgba(255,255,255,.09);
+    background: linear-gradient(180deg, rgba(14,21,46,.82), rgba(8,13,30,.94));
+  }
+  .form-grid { display: grid; gap: 15px; }
   .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 640px) { .form-row { grid-template-columns: 1fr; } }
   .form-grid .ui-input, .form-grid .ui-textarea, .form-grid .ui-select { width: 100%; }
   .ui-textarea { min-height: 140px; resize: vertical; }
-  .filebox { border: 1px dashed var(--line-strong); border-radius: 12px; padding: 12px; background: rgba(255,255,255,.02); }
-  .filebox input[type=file] { width: 100%; color: var(--muted); font-size: .8rem; }
-  .current { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
-  .current img { width: 92px; height: 60px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
-  .actions { display: flex; justify-content: space-between; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .filebox { border: 1px dashed var(--line-strong); border-radius: 12px; padding: 14px; background: rgba(255,255,255,.02); }
+  .filebox input[type=file] { width: 100%; color: var(--muted); font-size: .82rem; }
+  .current { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+  .current img { width: 100px; height: 64px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+  .actions { display: flex; justify-content: space-between; gap: 12px; align-items: center; flex-wrap: wrap; padding-top: 6px; }
   .back { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: .86rem; text-decoration: none; margin-bottom: 18px; }
-  .back:hover { color: var(--text); }
+  .back:hover { color: #fff; }
 </style>
 {% endblock %}
 {% block content %}
 <main class="store-wrap edit-wrap">
-  <a class="back" href="{{ url_for('store.admin') }}">
+  <a class="back" href="{{ url_for('store.admin', tab='products') }}">
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5m6-6-6 6 6 6"/></svg>
-    Espace vendeur
+    Retour au tableau de bord
   </a>
 
   {% if ok %}<div class="notice ok" style="margin-bottom:16px">{{ ok }}</div>{% endif %}
   {% if err %}<div class="notice err" style="margin-bottom:16px">{{ err }}</div>{% endif %}
 
-  <section class="ui-card panel">
-    <h1 style="margin:0 0 18px; font-size:1.5rem; letter-spacing:-.02em">Éditer « {{ product.title }} »</h1>
+  <section class="panel">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px">
+      <h1 style="margin:0; font-size:1.5rem; letter-spacing:-.025em">Éditer « {{ product.title }} »</h1>
+      <a class="ui-btn ghost" href="{{ url_for('store.product_page', slug=product.slug) }}" target="_blank">Voir la fiche ↗</a>
+    </div>
+
     <form class="form-grid" method="post" action="{{ url_for('store.admin_product_update', pid=product.id) }}" enctype="multipart/form-data">
-      <div class="field">
-        <label for="title">Titre</label>
-        <input class="ui-input" id="title" name="title" required maxlength="120" value="{{ product.title }}">
+      <div class="form-row">
+        <div class="field">
+          <label for="title">Titre</label>
+          <input class="ui-input" id="title" name="title" required maxlength="120" value="{{ product.title }}">
+        </div>
+        <div class="field">
+          <label for="category">Catégorie</label>
+          <input class="ui-input" id="category" name="category" maxlength="60" value="{{ product.category or 'Template' }}">
+        </div>
       </div>
+
       <div class="field">
         <label for="tagline">Accroche</label>
         <input class="ui-input" id="tagline" name="tagline" maxlength="180" value="{{ product.tagline }}">
       </div>
+
       <div class="field">
         <label for="description">Description</label>
         <textarea class="ui-textarea" id="description" name="description">{{ product.description }}</textarea>
       </div>
+
       <div class="form-row">
         <div class="field">
           <label for="price">Prix <span class="hint">(0 = gratuit)</span></label>
@@ -57,10 +76,12 @@
           </select>
         </div>
       </div>
+
       <div class="field">
-        <label for="demo_url">Lien de démo <span class="hint">(optionnel)</span></label>
-        <input class="ui-input" id="demo_url" name="demo_url" type="url" value="{{ product.demo_url }}">
+        <label for="demo_url">Lien de démo <span class="hint">(ex: /preview/id/ ou https://...)</span></label>
+        <input class="ui-input" id="demo_url" name="demo_url" type="text" value="{{ product.demo_url }}">
       </div>
+
       <div class="form-row">
         <div class="field">
           <label for="position">Ordre</label>
@@ -69,7 +90,7 @@
         <div class="field">
           <label for="slug">Slug</label>
           <input class="ui-input" id="slug" name="slug" value="{{ product.slug }}">
-          <span class="hint">L'URL publique : /shop/p/{{ product.slug }}</span>
+          <span class="hint">URL publique : /shop/p/{{ product.slug }}</span>
         </div>
       </div>
 
@@ -95,14 +116,14 @@
       <label class="ui-check"><input type="checkbox" name="published" value="1"{% if product.published %} checked{% endif %}><span>Publié dans la boutique</span></label>
 
       <div class="actions">
-        <button class="ui-btn primary" type="submit">Enregistrer</button>
+        <button class="ui-btn primary" type="submit">Enregistrer les modifications</button>
         <span class="hint">Créé le {{ product.created_at|int|datetimeformat }}</span>
       </div>
     </form>
   </section>
 
   <form method="post" action="{{ url_for('store.admin_product_delete', pid=product.id) }}"
-        style="margin-top:22px;text-align:right"
+        style="margin-top:20px;text-align:right"
         onsubmit="return confirm('Supprimer définitivement ce produit et ses fichiers ?')">
     <button class="ui-btn danger" type="submit">Supprimer le produit</button>
   </form>

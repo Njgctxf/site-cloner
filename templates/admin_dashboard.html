@@ -268,14 +268,15 @@
       <div class="ui-stats" id="sec-stats" data-stagger></div>
 
       <div class="ui-card panel" style="margin-top:18px">
-        <div class="chart-head"><h2 class="ui-h2">Abonnements &amp; Quotas mensuels</h2><span class="ui-muted" style="font-size:.82rem">Passer un utilisateur en Gratuit / Pro / Entreprise</span></div>
+        <div class="chart-head"><h2 class="ui-h2">Abonnements &amp; Quotas mensuels</h2><span class="ui-muted" style="font-size:.82rem">Passer un utilisateur en Gratuit / Pro / Business / Entreprise</span></div>
         <form class="assign-bar" id="assign-plan-form">
           <input class="ui-input" id="assign-uid" placeholder="user_id (ex. usr_abc123)" required>
           <input class="ui-input" id="assign-email" placeholder="E-mail (optionnel)">
           <select class="ui-select" id="assign-plan">
             <option value="free">Gratuit (0 €)</option>
-            <option value="pro">Pro (29 €/mois)</option>
-            <option value="enterprise">Entreprise (149 €/mois)</option>
+            <option value="suite_pro">Pro (29 €/mois)</option>
+            <option value="suite_business">Business (99 €/mois)</option>
+            <option value="suite_enterprise">Entreprise (sur devis)</option>
           </select>
           <button class="ui-btn primary sm" type="submit">Attribuer l'offre</button>
         </form>
@@ -596,7 +597,7 @@ function renderPlansDonut(plans) {
   if (!plans || !box) return;
   if (mrrEl) mrrEl.textContent = `${plans.mrr_eur || 0} € / mois MRR`;
   const items = [
-    { label: 'Entreprise (149 €)', count: plans.counts?.enterprise || 0, color: '#2ee6a6' },
+    { label: 'Business (99 €)', count: plans.counts?.enterprise || 0, color: '#2ee6a6' },
     { label: 'Pro (29 €)', count: plans.counts?.pro || 0, color: '#8b7cff' },
     { label: 'Gratuit (0 €)', count: plans.counts?.free || 0, color: '#38bdf8' },
   ];
@@ -773,14 +774,14 @@ async function loadSecurityTab() {
     <td class="mono ui-muted">${esc((u.updated_at || '').slice(0, 16).replace('T', ' '))}</td>
     <td><div style="display:flex;gap:6px;align-items:center">
       <select class="ui-select" data-plan-for="${esc(u.user_id)}" style="width:auto;padding:4px 8px;font-size:.78rem">
-        <option value="free" ${curSel === 'free' ? 'selected' : ''}>Ultron Gratuit (0€)</option>
-        <option value="pro" ${curSel === 'pro' ? 'selected' : ''}>Ultron Pro (29€)</option>
-        <option value="enterprise" ${curSel === 'enterprise' ? 'selected' : ''}>Ultron Ent. (149€)</option>
-        <option value="cloner_free">Cloneur Gratuit (0€)</option>
-        <option value="cloner_pro">Cloneur Pro (19€)</option>
-        <option value="cloner_agency">Cloneur Agence (49€)</option>
-        <option value="suite_pro" ${curSel === 'suite_pro' ? 'selected' : ''}>Suite Pro (39€)</option>
-        <option value="suite_enterprise" ${curSel === 'suite_enterprise' ? 'selected' : ''}>Suite Ent. (169€)</option>
+        <option value="free" ${curSel === 'free' ? 'selected' : ''}>Gratuit — cloneur + audit (0€)</option>
+        <option value="suite_pro" ${curSel === 'suite_pro' ? 'selected' : ''}>Pro (29€)</option>
+        <option value="suite_business" ${curSel === 'suite_business' ? 'selected' : ''}>Business (99€)</option>
+        <option value="suite_enterprise" ${curSel === 'suite_enterprise' ? 'selected' : ''}>Entreprise (sur devis)</option>
+        <option value="pro">Ultron Pro seul (29€)</option>
+        <option value="enterprise">Ultron Business seul (99€)</option>
+        <option value="cloner_pro">Cloneur Pro seul</option>
+        <option value="cloner_agency">Cloneur Business seul</option>
       </select>
       <button class="ui-btn sm primary" data-assign-uid="${esc(u.user_id)}">Appliquer</button>
     </div></td></tr>`;

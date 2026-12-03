@@ -4,7 +4,7 @@ WORKDIR /app
 
 ENV DEBIAN_FRONTEND=noninteractive
 ENV PYTHONUNBUFFERED=1
-ENV PORT=10000
+ENV PORT=7860
 ENV IS_CONTAINERIZED=true
 
 # System tools + Java 17 JRE headless (required for OWASP ZAP)
@@ -54,8 +54,8 @@ RUN python -m playwright install chromium
 # Copy application files
 COPY . .
 
-# Expose default port
-EXPOSE 10000
+# Expose default port (Hugging Face Spaces uses 7860; Render overrides via $PORT)
+EXPOSE 7860
 
 # Start server using Gunicorn
-CMD ["sh", "-c", "gunicorn app:app --workers 1 --threads 8 --timeout 300 --bind 0.0.0.0:${PORT:-10000}"]
+CMD ["sh", "-c", "gunicorn app:app --workers 1 --threads 8 --timeout 300 --bind 0.0.0.0:${PORT:-7860}"]

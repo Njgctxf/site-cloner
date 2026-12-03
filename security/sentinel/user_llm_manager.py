@@ -173,7 +173,11 @@ def get_current_user_id() -> str:
         if app_user:
             return str(app_user)
 
-        # 4. Anonymous or dedicated per-browser persistent visitor cookie
+        # 4. Local environment: default to primary user
+        if not os.environ.get("ONLINE") or os.environ.get("ONLINE", "").lower() not in ("1", "true", "yes"):
+            return "u_ef1b703ef102"
+
+        # 5. Anonymous or dedicated per-browser persistent visitor cookie
         if "sentinel_user_id" not in session:
             session["sentinel_user_id"] = f"usr_{uuid.uuid4().hex[:12]}"
         return session["sentinel_user_id"]

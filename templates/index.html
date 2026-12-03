@@ -73,6 +73,10 @@
       <a href="/__sc/home">Accueil</a>
       <a href="/__sc/" class="on">Cloneur</a>
       <a href="/shop/">Boutique</a>
+      <span id="navAccountSlot" style="display:inline-flex;align-items:center;gap:8px">
+        <a href="/account/login">Connexion</a>
+        <a href="/account/register" class="ui-btn primary" style="padding:6px 13px;font-size:.82rem">Créer un compte</a>
+      </span>
     </div>
   </nav>
 
@@ -114,17 +118,8 @@
       </div>
     </div>
 
-    <!-- Real-time Progress Bar -->
-    <div class="progress-card ui-card ui-border-glow" id="progressCard">
-      <div class="progress-header">
-        <span style="display:flex;align-items:center;gap:10px"><span class="ui-spinner"></span><span id="progressStatus" style="font-weight: 600;">Téléchargement en cours...</span></span>
-        <span id="progressPct" style="font-family: var(--mono); font-weight:700" class="ui-grad-text">0%</span>
-      </div>
-      <div class="progress-bar-bg">
-        <div class="progress-bar-fill" id="progressBar"></div>
-      </div>
-      <div class="progress-detail" id="progressDetail">Connexion au serveur cible...</div>
-    </div>
+    <!-- Real-time Progress Bars (supports multiple concurrent clones) -->
+    <div id="progressList" style="display:flex;flex-direction:column;gap:10px;"></div>
 
     <!-- Cloned Sites Grid -->
     <div class="section-title">
@@ -150,10 +145,10 @@
   <div class="toast-container" id="toastContainer"></div>
 
   <script>
+    const DOWNLOADS_ENABLED = {{ 'true' if downloads_enabled else 'false' }};
     const SVG_BOLT = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>';
 
-    let activeJobId = null;
-    let activeSiteId = null;
+    const activeJobs = new Map();
     let pollInterval = null;
 
     function showToast(message, type = 'success') {
@@ -212,11 +207,11 @@
                 <a href="/__sc/studio/${sid}" class="ui-btn primary wide" title="Toutes les pages, sections, design system, export">Ouvrir le Studio</a>
                 <button class="ui-btn" onclick="previewSite('${site.id}')">Aperçu</button>
                 <a href="/__sc/studio/${sid}/inspect" class="ui-btn" title="Modifier les textes, images, vidéos, 3D">Éditer</a>
-                <button class="ui-btn" onclick="publishSite('${site.id}')" title="Publier sur votre compte GitHub">GitHub</button>
-                <div style="display:flex;gap:8px;grid-column:span 3">
+                ${DOWNLOADS_ENABLED ? `<button class="ui-btn" onclick="publishSite('${site.id}')" title="Publier sur votre compte GitHub">GitHub</button>` : `<button class="ui-btn danger" onclick="deleteSite('${site.id}')" title="Supprimer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18m-2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>`}
+                ${DOWNLOADS_ENABLED ? `<div style="display:flex;gap:8px;grid-column:span 3">
                   <a href="/__sc/api/sites/${sid}/download" class="ui-btn" style="flex:1" title="Télécharger l'archive ZIP"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg> Export ZIP</a>
                   <button class="ui-btn danger" onclick="deleteSite('${site.id}')" title="Supprimer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18m-2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
-                </div>
+                </div>` : ''}
               </div>
             </div>
           `;
@@ -240,12 +235,6 @@
       const maxPages = parseInt(document.getElementById('maxPages').value, 10);
       const reaMode = Boolean(document.getElementById('reaMode')?.checked);
 
-      const btn = document.getElementById('cloneBtn');
-      const progressCard = document.getElementById('progressCard');
-      btn.disabled = true;
-      btn.style.opacity = '0.5';
-      progressCard.style.display = 'block';
-
       try {
         const res = await fetch('/__sc/api/clone', {
           method: 'POST',
@@ -257,81 +246,111 @@
             rea_mode: reaMode
           })
         });
-        const data = await res.json();
-        
-        if (data.error) {
-          showToast(data.error, 'error');
-          btn.disabled = false;
-          btn.style.opacity = '1';
-          progressCard.style.display = 'none';
+        const data = await res.json().catch(() => ({}));
+
+        if (res.status === 401 || data.error_code === 'AUTH_REQUIRED') {
+          location.href = `/account/register?next=${encodeURIComponent('/__sc/?clone=' + encodeURIComponent(url))}`;
           return;
         }
 
-        activeJobId = data.job_id;
-        activeSiteId = data.site_id || null;
-        pollStatus();
+        if (data.error) {
+          showToast(data.error, 'error');
+          return;
+        }
+
+        document.getElementById('urlInput').value = '';
+        activeJobs.set(data.job_id, {
+          jobId: data.job_id,
+          siteId: data.site_id || '',
+          url,
+          start: Date.now(),
+          status: 'queued',
+          pct: 4,
+          message: 'En file d\'attente...'
+        });
+        syncJobsToStorage();
+        renderProgressList();
+        ensurePolling();
       } catch (err) {
         showToast("Erreur lors du démarrage du clonage", "error");
-        btn.disabled = false;
-        btn.style.opacity = '1';
-        progressCard.style.display = 'none';
       }
     }
 
-    function pollStatus() {
-      if (pollInterval) clearInterval(pollInterval);
-      const MAX_SECONDS = 7 * 60; // matches cloner MAX_RUN_SECONDS
-      const jobStart = Date.now();
+    function syncJobsToStorage() {
+      try {
+        localStorage.setItem('sc_active_jobs', JSON.stringify([...activeJobs.values()]));
+      } catch {}
+    }
 
+    function renderProgressList() {
+      const container = document.getElementById('progressList');
+      if (!container) return;
+      if (activeJobs.size === 0) {
+        container.innerHTML = '';
+        return;
+      }
+      container.innerHTML = [...activeJobs.values()].map(j => {
+        const elapsed = Math.floor((Date.now() - j.start) / 1000);
+        const label = j.status === 'completed'
+          ? 'Clonage terminé !'
+          : (j.status === 'queued' ? `En file d'attente... (${elapsed}s)` : `Clonage en cours... (${elapsed}s)`);
+        return `
+          <div class="progress-card ui-card ui-border-glow" style="display:block;">
+            <div class="progress-header">
+              <span style="display:flex;align-items:center;gap:10px"><span class="ui-spinner"></span><span style="font-weight:600;">${escapeHtml(j.url)} · ${label}</span></span>
+              <span style="font-family: var(--mono); font-weight:700" class="ui-grad-text">${j.pct}%</span>
+            </div>
+            <div class="progress-bar-bg">
+              <div class="progress-bar-fill" style="width:${j.pct}%"></div>
+            </div>
+            <div class="progress-detail">${escapeHtml(j.message || 'Traitement...')}</div>
+          </div>`;
+      }).join('');
+    }
+
+    function ensurePolling() {
+      if (pollInterval) return;
+      const MAX_SECONDS = 7 * 60;
       pollInterval = setInterval(async () => {
-        if (!activeJobId) return;
-
-        // Always animate the bar forward based on real elapsed time
-        const elapsed = Math.floor((Date.now() - jobStart) / 1000);
-        const localPct = Math.min(95, Math.round((elapsed / MAX_SECONDS) * 100));
-
-        try {
-          const res = await fetch(`/__sc/api/status/${activeJobId}`);
-          const job = await res.json();
-
-          if (job.status === 'running') {
+        if (activeJobs.size === 0) {
+          clearInterval(pollInterval);
+          pollInterval = null;
+          return;
+        }
+        await Promise.all([...activeJobs.values()].map(async (j) => {
+          if (j.status === 'completed' || j.status === 'failed') return;
+          const elapsed = Math.floor((Date.now() - j.start) / 1000);
+          const localPct = Math.min(95, Math.round((elapsed / MAX_SECONDS) * 100));
+          try {
+            const res = await fetch(`/__sc/api/status/${j.jobId}`);
+            const job = await res.json();
+            j.status = job.status;
             const p = job.progress || {};
-            const cur = p.current || 0;
-            const tot = p.total || MAX_SECONDS;
-            // Use the higher of: server-reported % OR local time-based %
-            const serverPct = Math.min(95, Math.round((cur / Math.max(1, tot)) * 100));
-            const pct = Math.max(serverPct, localPct);
-
-            document.getElementById('progressBar').style.width = pct + '%';
-            document.getElementById('progressPct').textContent = pct + '%';
-            document.getElementById('progressStatus').textContent = `Clonage en cours... (${elapsed}s)`;
-            document.getElementById('progressDetail').textContent = p.message || 'Traitement...';
-          } else if (job.status === 'completed') {
-            clearInterval(pollInterval);
-            document.getElementById('progressBar').style.width = '100%';
-            document.getElementById('progressPct').textContent = '100%';
-            document.getElementById('progressStatus').textContent = 'Clonage terminé !';
-
-            showToast("Site cloné avec succès !");
-            setTimeout(() => {
-              document.getElementById('progressCard').style.display = 'none';
-              document.getElementById('cloneBtn').disabled = false;
-              document.getElementById('cloneBtn').style.opacity = '1';
-              document.getElementById('urlInput').value = '';
+            if (job.status === 'running' || job.status === 'queued') {
+              const cur = p.current || 0;
+              const tot = p.total || MAX_SECONDS;
+              const serverPct = Math.min(95, Math.round((cur / Math.max(1, tot)) * 100));
+              j.pct = job.status === 'queued' ? 0 : Math.max(serverPct, localPct);
+              j.message = p.message || 'Traitement...';
+            } else if (job.status === 'completed') {
+              j.pct = 100;
+              j.message = 'Terminé !';
+              showToast(`Site cloné : ${j.url}`);
               loadSites();
-            }, 1500);
-          } else if (job.status === 'failed') {
-            clearInterval(pollInterval);
-            showToast(job.error || "Échec du clonage", "error");
-            document.getElementById('progressCard').style.display = 'none';
-            document.getElementById('cloneBtn').disabled = false;
-            document.getElementById('cloneBtn').style.opacity = '1';
+              setTimeout(() => { activeJobs.delete(j.jobId); renderProgressList(); }, 1800);
+            } else if (job.status === 'failed') {
+              showToast(`${j.url} : ${job.error || "Échec du clonage"}`, "error");
+              activeJobs.delete(j.jobId);
+            }
+          } catch (e) {
+            j.pct = localPct;
           }
-        } catch (e) {
-          // Network hiccup: keep the local timer going
-          document.getElementById('progressBar').style.width = localPct + '%';
-          document.getElementById('progressPct').textContent = localPct + '%';
-          console.warn('Poll error:', e);
+        }));
+        renderProgressList();
+        syncJobsToStorage();
+        if (activeJobs.size === 0) {
+          clearInterval(pollInterval);
+          pollInterval = null;
         }
       }, 1500);
     }
@@ -390,6 +409,37 @@
 
     // Initialize
     loadSites();
+
+    // Load user account pill in navbar
+    (async () => {
+      try {
+        const res = await fetch('/account/api/me');
+        if (!res.ok) return;
+        const data = await res.json();
+        const u = data.user;
+        if (!u) return;
+        const slot = document.getElementById('navAccountSlot');
+        if (slot) {
+          slot.innerHTML = `<a href="/account/profile" class="ui-btn ghost" style="padding:6px 12px;font-size:.82rem;gap:7px"><span style="display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:${u.avatar_color || '#6366f1'};color:#fff;font-size:.68rem;font-weight:800">${u.initials || 'U'}</span>${UI.esc(u.display_name || u.username || 'Mon compte')}</a>`;
+        }
+      } catch {}
+    })();
+
+    // Resume any active clone jobs from localStorage
+    (() => {
+      try {
+        const saved = JSON.parse(localStorage.getItem('sc_active_jobs') || '[]');
+        saved.forEach(j => {
+          if (j && j.jobId && (j.status === 'running' || j.status === 'queued')) {
+            activeJobs.set(j.jobId, j);
+          }
+        });
+        if (activeJobs.size > 0) {
+          renderProgressList();
+          ensurePolling();
+        }
+      } catch {}
+    })();
 
     // Auto refresh every 15s
     setInterval(loadSites, 15000);

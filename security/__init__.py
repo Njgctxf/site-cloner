@@ -877,6 +877,22 @@ from .sentinel.attack_graph import (
     list_predefined_scenarios,
     build_theoretical_attack_graph,
 )
+from .sentinel.audit_evidence import (
+    init_audit_evidence_tables,
+    record_operation_evidence,
+    list_operation_evidences,
+    verify_audit_and_evidence_chains,
+)
+from .sentinel.pentagi_adapter import (
+    init_pentagi_adapter_tables,
+    pentagi_adapter,
+)
+from .sentinel.purple_team import (
+    init_purple_team_tables,
+    list_purple_scenarios,
+    run_purple_exercise,
+    list_purple_exercises,
+)
 from .sentinel.realtime import (
     init_realtime_tables, provision_agent_key, revoke_agent_key,
     resolve_agent_key, list_agent_keys, ingest_request_event,
@@ -2048,7 +2064,7 @@ def security_plans_stripe_success_api():
     plan_id = res["plan_id"]
     if res.get("scope") == "cloner":
         return redirect(f"/__sc/?plan_activated={plan_id}")
-    if plan_id in ("enterprise", "suite_enterprise"):
+    if plan_id in ("enterprise", "suite_enterprise", "suite_business"):
         return redirect(f"{BASE}/sentinel?plan_activated={plan_id}")
     return redirect(f"{BASE}/?plan_activated={plan_id}")
 
@@ -2505,6 +2521,132 @@ def sentinel_attack_graph_relations_api():
     return jsonify({"relations": list_asset_relations()})
 
 
+# ==============================================================================
+# PHASE 3: FAIL-CLOSED PENTAGI ADAPTER API (ADMIN ONLY)
+# ==============================================================================
+
+@bp.route("/api/sentinel/pentagi/adapter/availability", methods=["GET"])
+@admin_owner_required
+def sentinel_pentagi_adapter_availability_api():
+    """Returns live PentAGI backend availability, config, and capability statuses."""
+    return jsonify({
+        "config": pentagi_adapter.get_config(),
+        "availability": pentagi_adapter.check_availability(),
+    })
+
+
+@bp.route("/api/sentinel/pentagi/adapter/config", methods=["GET", "POST"])
+@admin_owner_required
+def sentinel_pentagi_adapter_config_api():
+    """Reads or updates the independent PentAGI adapter settings."""
+    if request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        actor = session.get("admin_username") or get_current_user_id()
+        cfg = pentagi_adapter.update_config(
+            server_url=data.get("server_url"),
+            api_token=data.get("api_token"),
+            is_enabled=data.get("is_enabled"),
+            offensive_operations_enabled=data.get("offensive_operations_enabled"),
+            allowed_environments=data.get("allowed_environments"),
+            verify_ssl=data.get("verify_ssl"),
+            timeout_seconds=data.get("timeout_seconds"),
+            actor=actor,
+        )
+        return jsonify({"success": True, "config": cfg})
+    return jsonify({"config": pentagi_adapter.get_config()})
+
+
+@bp.route("/api/sentinel/pentagi/adapter/tasks", methods=["GET", "POST"])
+@admin_owner_required
+def sentinel_pentagi_adapter_tasks_api():
+    """Lists or submits governed PentAGI tasks (offline backend reports 'unavailable')."""
+    if request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        target = (data.get("target") or "").strip()
+        if not target:
+            return jsonify({"error": "target est obligatoire."}), 400
+        actor = session.get("admin_username") or get_current_user_id()
+        res = pentagi_adapter.create_task(
+            target=target,
+            goal=(data.get("goal") or "Audit de sécurité encadré").strip(),
+            capability_id=(data.get("capability_id") or "surface_audit").strip(),
+            actor=actor,
+            declared_environment=data.get("environment"),
+            mandate_id=data.get("mandate_id"),
+            options=data.get("options") or {},
+        )
+        status = res.get("status")
+        code = 200 if res.get("success") else (403 if status == "denied" else (503 if status == "unavailable" else 400))
+        return jsonify(res), code
+    limit = min(int(request.args.get("limit", 50) or 50), 200)
+    return jsonify({"tasks": pentagi_adapter.list_tasks(limit=limit)})
+
+
+@bp.route("/api/sentinel/pentagi/adapter/tasks/<task_id>/results", methods=["GET"])
+@admin_owner_required
+def sentinel_pentagi_adapter_task_results_api(task_id):
+    """Fetches and normalizes results for an adapter task."""
+    actor = session.get("admin_username") or get_current_user_id()
+    res = pentagi_adapter.fetch_results(task_id, actor=actor)
+    return jsonify(res), (200 if res.get("success") else 400)
+
+
+# ==============================================================================
+# PHASE 4: PURPLE TEAM ISOLATED REPLAY API (ADMIN ONLY)
+# ==============================================================================
+
+@bp.route("/api/sentinel/purple-team/scenarios", methods=["GET"])
+@admin_owner_required
+def sentinel_purple_scenarios_api():
+    """Lists MITRE ATT&CK defensive Purple Team scenarios."""
+    return jsonify({"scenarios": list_purple_scenarios()})
+
+
+@bp.route("/api/sentinel/purple-team/exercises", methods=["GET", "POST"])
+@admin_owner_required
+def sentinel_purple_exercises_api():
+    """Lists or executes isolated Purple Team exercises inside lab environments."""
+    if request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        actor = session.get("admin_username") or get_current_user_id()
+        try:
+            res = run_purple_exercise(
+                scenario_ids=data.get("scenario_ids"),
+                target=data.get("target") or "innotech-lab.local",
+                actor=actor,
+                mandate_id=data.get("mandate_id") or "",
+            )
+            code = 200 if res.get("success") else 403
+            return jsonify(res), code
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+    limit = min(int(request.args.get("limit", 25) or 25), 100)
+    return jsonify({"exercises": list_purple_exercises(limit=limit)})
+
+
+# ==============================================================================
+# PHASE 5: AUDIT EVIDENCE & CRYPTOGRAPHIC CHAIN API (ADMIN ONLY)
+# ==============================================================================
+
+@bp.route("/api/sentinel/audit/evidence", methods=["GET"])
+@admin_owner_required
+def sentinel_audit_evidence_list_api():
+    """Lists cryptographic operation evidences linked to mandates & existing guard chain."""
+    phase = request.args.get("phase") or None
+    limit = min(int(request.args.get("limit", 100) or 100), 300)
+    return jsonify({
+        "evidences": list_operation_evidences(limit=limit, phase=phase),
+        "integrity": verify_audit_and_evidence_chains(),
+    })
+
+
+@bp.route("/api/sentinel/audit/verify", methods=["GET"])
+@admin_owner_required
+def sentinel_audit_verify_chains_api():
+    """Verifies integrity of BOTH existing sentinel_guard_audit chain and evidence chain."""
+    return jsonify(verify_audit_and_evidence_chains())
+
+
 def init_security(app):
     init_db()
     init_plan_tables()
@@ -2519,6 +2661,9 @@ def init_security(app):
     init_pentagi_tables()
     init_prioritization_tables()
     init_attack_graph_tables()
+    init_audit_evidence_tables()
+    init_pentagi_adapter_tables()
+    init_purple_team_tables()
     if not app.config.get("TESTING"):
         from .scheduler import start_background_scheduler
         start_background_scheduler(interval_seconds=60)

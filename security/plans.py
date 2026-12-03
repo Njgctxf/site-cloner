@@ -1,16 +1,18 @@
 """
-plans.py - Separated SaaS offer system + Suite Bundles:
-  1. Ultron Security & Sentinel (`PLANS`):
-     - free       (0 EUR/mo)   : 1 audited site/month, basic passive audits only.
-     - pro        (29 EUR/mo)  : 10 audited sites/month, active DAST & AI copilot.
-     - enterprise (149 EUR/mo) : unlimited audits, full Sentinel Console, WAF & MCP.
-  2. SiteCloner & Studio (`CLONER_PLANS`):
-     - free       (0 EUR/mo)   : 1 cloned site/month, max 5 pages, live preview only.
-     - pro        (19 EUR/mo)  : 10 cloned sites/month, max 60 pages, ZIP, Studio Edit, GitHub & R.E.A.
-     - agency     (49 EUR/mo)  : unlimited clones/month, max 150 pages, full Studio + R.E.A.
-  3. Suite Bundles (`SUITE_BUNDLES`):
-     - suite_pro        (39 EUR/mo)  : Cloneur Pro + Ultron Pro (saves 9 EUR/mo).
-     - suite_enterprise (169 EUR/mo) : Cloneur Agence + Ultron Entreprise (saves 29 EUR/mo).
+plans.py - Platform offer system (4 public tiers) + internal capabilities.
+
+Public offers (`SUITE_BUNDLES`, rendered as `offers` by the API):
+  - free            (0 EUR/mo)   : 1 site cloned + 1 site audited / month, studio preview only.
+  - suite_pro       (29 EUR/mo)  : 10 clones (60 pages) + 10 audits, Studio, ZIP, GitHub, R.E.A.
+  - suite_business  (99 EUR/mo)  : unlimited clones (150 pages) + unlimited audits, full Sentinel.
+  - suite_enterprise (on quote)  : custom scope, no public price, "Nous contacter" only.
+
+Internal capability layers (kept for quotas / gating):
+  1. Ultron Security & Sentinel (`PLANS`): free / pro (29 EUR) / enterprise = Business (99 EUR).
+  2. SiteCloner & Studio (`CLONER_PLANS`): free / pro / agency, bundled into the public offers.
+
+A public offer grants both layers at once, so a single subscription covers cloning,
+the Studio, security audits and (for Business) the full Sentinel console.
 """
 
 import os
@@ -22,6 +24,7 @@ from .database import get_connection
 
 PLAN_ORDER = ("free", "pro", "enterprise")
 CLONER_PLAN_ORDER = ("free", "pro", "agency")
+OFFER_ORDER = ("free", "suite_pro", "suite_business", "suite_enterprise")
 
 PLANS: Dict[str, Dict[str, Any]] = {
     "free": {
@@ -83,12 +86,12 @@ PLANS: Dict[str, Dict[str, Any]] = {
     "enterprise": {
         "id": "enterprise",
         "scope": "security",
-        "name": "Entreprise",
+        "name": "Business",
         "subtitle": "Tout Sentinel",
-        "badge": "Complet",
-        "price_eur": 149,
-        "price_cents": 14900,
-        "price_label": "149 € / mois",
+        "badge": "Tout inclus",
+        "price_eur": 99,
+        "price_cents": 9900,
+        "price_label": "99 € / mois",
         "max_sites_per_month": None,
         "allowed_categories": None,
         "sentinel_full_access": True,
@@ -108,7 +111,7 @@ CLONER_PLANS: Dict[str, Dict[str, Any]] = {
     "free": {
         "id": "free",
         "scope": "cloner",
-        "name": "Cloneur Gratuit",
+        "name": "Gratuit",
         "subtitle": "Découverte Frontend",
         "badge": "Gratuit",
         "price_eur": 0,
@@ -135,12 +138,12 @@ CLONER_PLANS: Dict[str, Dict[str, Any]] = {
     "pro": {
         "id": "pro",
         "scope": "cloner",
-        "name": "Cloneur Pro",
+        "name": "Pro",
         "subtitle": "Studio & R.E.A.",
-        "badge": "Populaire",
-        "price_eur": 19,
-        "price_cents": 1900,
-        "price_label": "19 € / mois",
+        "badge": "Inclus — Pro",
+        "price_eur": 0,
+        "price_cents": 0,
+        "price_label": "Inclus dans l'offre Pro",
         "cloner_max_sites_per_month": 10,
         "cloner_max_pages": 60,
         "cloner_zip_export": True,
@@ -160,12 +163,12 @@ CLONER_PLANS: Dict[str, Dict[str, Any]] = {
     "agency": {
         "id": "agency",
         "scope": "cloner",
-        "name": "Cloneur Agence",
+        "name": "Business",
         "subtitle": "Production Illimitée",
-        "badge": "Illimité",
-        "price_eur": 49,
-        "price_cents": 4900,
-        "price_label": "49 € / mois",
+        "badge": "Inclus — Business",
+        "price_eur": 0,
+        "price_cents": 0,
+        "price_label": "Inclus dans l'offre Business",
         "cloner_max_sites_per_month": None,
         "cloner_max_pages": 150,
         "cloner_zip_export": True,
@@ -186,61 +189,164 @@ SUITE_BUNDLES: Dict[str, Dict[str, Any]] = {
     "suite_pro": {
         "id": "suite_pro",
         "scope": "bundle",
-        "name": "Suite Pro (Cloneur + Ultron)",
-        "subtitle": "Cloneur Pro (19 €) + Ultron Pro (29 €)",
-        "badge": "Économisez 9 €/mois",
-        "price_eur": 39,
-        "price_cents": 3900,
-        "price_label": "39 € / mois",
+        "name": "Pro",
+        "subtitle": "Cloneur + Studio + Audits avancés",
+        "badge": "Le plus choisi",
+        "price_eur": 29,
+        "price_cents": 2900,
+        "price_label": "29 € / mois",
+        "cta_label": "Choisir Pro",
         "ultron_plan_id": "pro",
         "cloner_plan_id": "pro",
         "features": [
-            "Tout Cloneur Pro : 10 clones/mois (60 pages), ZIP, Inspect, React, GitHub & R.E.A.",
-            "Tout Ultron Pro : 10 audits/mois, DAST SQLi/XSS/IDOR, CVE/SAST & Copilote IA",
-            "19 € + 29 € = 48 € -> seulement 39 €/mois en Pack Suite",
+            "10 sites clonés / mois — jusqu'à 60 pages par site",
+            "Studio complet : éditeur no-code Inspect & code React/Tailwind propre",
+            "Export ZIP, publication GitHub 1-clic & mode R.E.A. avancé",
+            "10 sites audités / mois avec audits actifs (SQLi, XSS, IDOR/BOLA)",
+            "SSL/TLS, CVE, SCA & SAST, copilote IA, patchs et rapport détaillé",
         ],
+        "excluded_features": [
+            "Clones & audits illimités (150 pages par site)",
+            "Console Sentinel IA, connecteur Claude MCP & bouclier WAF 24/7",
+            "Scanners SOC, PentAGI, CI/CD & remédiations automatiques",
+        ],
+    },
+    "suite_business": {
+        "id": "suite_business",
+        "scope": "bundle",
+        "name": "Business",
+        "subtitle": "Tout, sans aucune limite",
+        "badge": "Tout inclus",
+        "price_eur": 99,
+        "price_cents": 9900,
+        "price_label": "99 € / mois",
+        "cta_label": "Choisir Business",
+        "ultron_plan_id": "enterprise",
+        "cloner_plan_id": "agency",
+        "features": [
+            "Clones illimités — jusqu'à 150 pages par site",
+            "Audits illimités : tous les modules, tous les sites",
+            "Studio complet, R.E.A. avancé & export GitHub",
+            "Console Sentinel IA complète, multi-LLM BYOK & Claude MCP",
+            "Bouclier WAF temps réel 24/7, clés d'agents & blocage auto",
+            "Scanners SOC, PentAGI, CI/CD, remédiations auto & rapports SOC",
+        ],
+        "excluded_features": [],
     },
     "suite_enterprise": {
         "id": "suite_enterprise",
         "scope": "bundle",
-        "name": "Suite Entreprise (Tout-en-un Illimité)",
-        "subtitle": "Cloneur Agence (49 €) + Ultron Entreprise (149 €)",
-        "badge": "Économisez 29 €/mois",
-        "price_eur": 169,
-        "price_cents": 16900,
-        "price_label": "169 € / mois",
+        "name": "Entreprise",
+        "subtitle": "Sur mesure — parlons de votre besoin",
+        "badge": "Sur devis",
+        "price_eur": None,
+        "price_cents": None,
+        "price_label": "Sur devis",
+        "cta_label": "Nous contacter",
+        "contact_only": True,
         "ultron_plan_id": "enterprise",
         "cloner_plan_id": "agency",
         "features": [
-            "Tout Cloneur Agence : clones illimités (150 pages), Studio complet & Mode R.E.A.",
-            "Tout Ultron Entreprise : audits illimités, Console Sentinel, Claude MCP & WAF 24/7",
-            "49 € + 149 € = 198 € -> seulement 169 €/mois en Pack Suite",
+            "Tout le plan Business, sans limite d'usage",
+            "Périmètre sur mesure : multi-marques, agences, équipes",
+            "Intégrations dédiées (SSO, API privée, on-premise)",
+            "Accompagnement, SLA & support prioritaire",
+            "Facturation et conditions adaptées à votre organisation",
         ],
+        "excluded_features": [],
     },
 }
 
+# Public tier of the free offer (rendered like the paid bundles in the pricing grid).
+FREE_OFFER: Dict[str, Any] = {
+    "id": "free",
+    "scope": "bundle",
+    "name": "Gratuit",
+    "subtitle": "Découverte — 1 clone + 1 audit",
+    "badge": "Gratuit",
+    "price_eur": 0,
+    "price_cents": 0,
+    "price_label": "0 € / mois",
+    "cta_label": "Passer en Gratuit",
+    "ultron_plan_id": "free",
+    "cloner_plan_id": "free",
+    "features": [
+        "1 site cloné par mois — jusqu'à 5 pages",
+        "Aperçu live du clone & inspection du design (lecture seule)",
+        "1 site audité par mois : en-têtes, fichiers sensibles & secrets exposés",
+        "Score de sécurité A–F et constats vulgarisés",
+    ],
+    "excluded_features": [
+        "Export ZIP, éditeur Studio, publication GitHub & mode R.E.A.",
+        "Audits actifs (SQLi/XSS/IDOR), SSL/TLS, CVE, SAST & SCA",
+        "Copilote IA, rapport complet & patchs serveur",
+        "Console Sentinel, Claude MCP, WAF 24/7 & scanners SOC",
+    ],
+}
+
 COMPARISON_ROWS: List[Dict[str, Any]] = [
-    {"label": "Sites distincts audités / mois", "free": "1 site", "pro": "10 sites", "enterprise": "Illimité"},
-    {"label": "En-têtes HTTP, fichiers sensibles (.env/.git) & secrets JS", "free": True, "pro": True, "enterprise": True},
-    {"label": "Audit Actif DAST (Injections SQL, XSS, IDOR/BOLA)", "free": False, "pro": True, "enterprise": True},
-    {"label": "SSL/TLS, CORS, CVE serveur, dépendances SCA & SAST", "free": False, "pro": True, "enterprise": True},
-    {"label": "Patchs serveur (Nginx / Apache) & rapport HTML détaillé", "free": False, "pro": True, "enterprise": True},
-    {"label": "Copilote IA Ulton (aide à la correction)", "free": False, "pro": True, "enterprise": True},
-    {"label": "Console Sentinel IA complète & multi-LLM BYOK", "free": False, "pro": False, "enterprise": True},
-    {"label": "Connecteur Claude Pro / Max via MCP (sans clé API)", "free": False, "pro": False, "enterprise": True},
-    {"label": "Bouclier WAF temps réel 24/7 & clés d'agents", "free": False, "pro": False, "enterprise": True},
-    {"label": "Scanners SOC, PentAGI, remédiations auto, CI/CD & planification", "free": False, "pro": False, "enterprise": True},
+    {"label": "Sites clonés / mois", "free": "1 site", "pro": "10 sites", "business": "Illimité", "enterprise": "Sur mesure"},
+    {"label": "Pages max par clone", "free": "5", "pro": "60", "business": "150", "enterprise": "Sur mesure"},
+    {"label": "Sites audités / mois", "free": "1 site", "pro": "10 sites", "business": "Illimité", "enterprise": "Sur mesure"},
+    {"label": "Audits de base (en-têtes, .env/.git, secrets JS)", "free": True, "pro": True, "business": True, "enterprise": "Inclus"},
+    {"label": "Audit actif DAST (SQLi, XSS, IDOR/BOLA)", "free": False, "pro": True, "business": True, "enterprise": "Inclus"},
+    {"label": "SSL/TLS, CVE, SCA & SAST", "free": False, "pro": True, "business": True, "enterprise": "Inclus"},
+    {"label": "Studio éditeur, export ZIP & publication GitHub", "free": False, "pro": True, "business": True, "enterprise": "Inclus"},
+    {"label": "Mode R.E.A. avancé (CDP, Source Maps, OpenAPI & Mocks)", "free": False, "pro": True, "business": True, "enterprise": "Inclus"},
+    {"label": "Copilote IA, rapport complet & patchs serveur", "free": False, "pro": True, "business": True, "enterprise": "Inclus"},
+    {"label": "Console Sentinel IA, Claude MCP & bouclier WAF 24/7", "free": False, "pro": False, "business": True, "enterprise": "Inclus"},
+    {"label": "Scanners SOC, PentAGI, CI/CD & remédiations auto", "free": False, "pro": False, "business": True, "enterprise": "Inclus"},
+    {"label": "SSO, intégrations dédiées, SLA & support prioritaire", "free": False, "pro": False, "business": False, "enterprise": "Sur mesure"},
 ]
 
 CLONER_COMPARISON_ROWS: List[Dict[str, Any]] = [
-    {"label": "Sites distincts clonés / mois", "free": "1 site", "pro": "10 sites", "agency": "Illimité"},
-    {"label": "Profondeur max de crawl par clone", "free": "5 pages", "pro": "60 pages", "agency": "150 pages"},
-    {"label": "Aperçu live & Studio visuel (lecture)", "free": True, "pro": True, "agency": True},
-    {"label": "Export ZIP & Export multi-pages / sections", "free": False, "pro": True, "agency": True},
-    {"label": "Éditeur no-code Inspect & Code propre React/Tailwind", "free": False, "pro": True, "agency": True},
-    {"label": "Publication GitHub 1-clic", "free": False, "pro": True, "agency": True},
-    {"label": "Mode R.E.A. Avancé (CDP passif, Source Maps, OpenAPI & Mocks)", "free": False, "pro": True, "agency": True},
+    {"label": "Sites distincts clonés / mois", "free": "1 site", "pro": "10 sites", "business": "Illimité"},
+    {"label": "Profondeur max de crawl par clone", "free": "5 pages", "pro": "60 pages", "business": "150 pages"},
+    {"label": "Aperçu live & Studio visuel (lecture)", "free": True, "pro": True, "business": True},
+    {"label": "Export ZIP & Export multi-pages / sections", "free": False, "pro": True, "business": True},
+    {"label": "Éditeur no-code Inspect & Code propre React/Tailwind", "free": False, "pro": True, "business": True},
+    {"label": "Publication GitHub 1-clic", "free": False, "pro": True, "business": True},
+    {"label": "Mode R.E.A. Avancé (CDP passif, Source Maps, OpenAPI & Mocks)", "free": False, "pro": True, "business": True},
 ]
+
+
+def sales_contact_email() -> str:
+    """Returns the sales inbox used by the 'Sur devis' offer CTA."""
+    return (
+        (os.environ.get("SALES_CONTACT_EMAIL") or "").strip()
+        or (os.environ.get("SMTP_USER") or "").strip()
+        or "contact@sitecloner.app"
+    )
+
+
+def resolve_offer_id(
+    plan_id: str,
+    cloner_plan_id: str,
+    bundle_id: str = "",
+    is_admin: bool = False,
+) -> str:
+    """Maps internal capability plans to one public platform offer id."""
+    if is_admin:
+        return "suite_business"
+    if bundle_id in SUITE_BUNDLES:
+        return bundle_id
+    if plan_id == "enterprise" or cloner_plan_id == "agency":
+        return "suite_business"
+    if plan_id == "pro" or cloner_plan_id == "pro":
+        return "suite_pro"
+    return "free"
+
+
+def list_platform_offers(active_offer_id: str = "free") -> List[Dict[str, Any]]:
+    """Builds the ordered public pricing grid (free, Pro, Business, Entreprise)."""
+    offers: List[Dict[str, Any]] = []
+    for offer_id in OFFER_ORDER:
+        base = FREE_OFFER if offer_id == "free" else SUITE_BUNDLES[offer_id]
+        offer = dict(base)
+        offer["contact_only"] = bool(offer.get("contact_only"))
+        offer["active"] = offer_id == active_offer_id
+        offers.append(offer)
+    return offers
 
 
 def init_plan_tables() -> None:
@@ -390,12 +496,11 @@ def stripe_enabled() -> bool:
 
 
 def compute_subscription_mrr_eur(plan_id: str, cloner_plan_id: str, bundle_id: str = "") -> int:
-    """Computes monthly recurring revenue in EUR without double-counting Suite bundles."""
-    if bundle_id in SUITE_BUNDLES:
-        return int(SUITE_BUNDLES[bundle_id]["price_eur"])
-    sec_eur = int(PLANS.get(plan_id, PLANS["free"])["price_eur"])
-    cl_eur = int(CLONER_PLANS.get(cloner_plan_id, CLONER_PLANS["free"])["price_eur"])
-    return sec_eur + cl_eur
+    """Computes monthly recurring revenue in EUR from the public offer a subscription maps to."""
+    offer_id = resolve_offer_id(plan_id, cloner_plan_id, bundle_id)
+    if offer_id in SUITE_BUNDLES:
+        return int(SUITE_BUNDLES[offer_id].get("price_eur") or 0)
+    return 0
 
 
 def get_user_plan_status(
@@ -411,6 +516,7 @@ def get_user_plan_status(
 
     plan = PLANS[plan_id]
     cloner_plan = CLONER_PLANS[cloner_plan_id]
+    offer_id = resolve_offer_id(plan_id, cloner_plan_id, bundle_id, is_admin=is_admin)
 
     used_sites = get_monthly_usage(user_id)
     limit = plan["max_sites_per_month"]
@@ -423,6 +529,10 @@ def get_user_plan_status(
     return {
         "user_id": user_id,
         "is_admin": is_admin,
+        "offer_id": offer_id,
+        "offer_name": (FREE_OFFER if offer_id == "free" else SUITE_BUNDLES[offer_id])["name"],
+        "offers": list_platform_offers(offer_id),
+        "contact_email": sales_contact_email(),
         "plan_id": plan_id,
         "plan_name": plan["name"],
         "plan_subtitle": plan["subtitle"],
@@ -455,7 +565,7 @@ def get_user_plan_status(
         "comparison_rows": COMPARISON_ROWS,
         "cloner_plans": [CLONER_PLANS[pid] for pid in CLONER_PLAN_ORDER],
         "cloner_comparison_rows": CLONER_COMPARISON_ROWS,
-        "suite_bundles": [SUITE_BUNDLES["suite_pro"], SUITE_BUNDLES["suite_enterprise"]],
+        "suite_bundles": [SUITE_BUNDLES[oid] for oid in OFFER_ORDER if oid in SUITE_BUNDLES],
     }
 
 
@@ -679,12 +789,17 @@ def set_user_plan(
 ) -> Dict[str, Any]:
     """Assigns or updates a user's Ultron plan, Cloner plan, or Suite Bundle independently."""
     init_plan_tables()
+    raw_scope = (scope or "").strip().lower()
     target_scope, clean_plan = _resolve_plan_target(plan_id, scope=scope)
     existing = get_user_subscription(user_id)
 
     sec_plan = existing["plan_id"]
     cl_plan = existing["cloner_plan_id"]
     bundle_id = ""
+
+    # The free tier is platform-wide: no scope means both layers drop to free.
+    if clean_plan == "free" and target_scope == "security" and raw_scope not in ("security", "cloner"):
+        cl_plan = "free"
 
     if target_scope == "bundle":
         b = SUITE_BUNDLES[clean_plan]
@@ -767,24 +882,43 @@ def create_plan_checkout(
         return {"success": False, "status_code": 400, "error": str(exc)}
 
     if clean_plan == "free":
-        set_user_plan(user_id, "free", source="downgrade", email=email, scope=target_scope)
-        lbl = "Cloneur Gratuit" if target_scope == "cloner" else "Ultron Gratuit"
+        # The free tier covers the whole platform: both capability layers drop to free.
+        set_user_plan(user_id, "free", source="downgrade", email=email, scope="cloner")
+        set_user_plan(user_id, "free", source="downgrade", email=email, scope="security")
         return {
             "success": True,
             "mode": "updated",
             "plan_status": get_user_plan_status(user_id, is_admin=is_admin, is_local=is_local),
-            "message": f"Offre {lbl} activée.",
+            "message": "Offre Gratuite activée (1 clone + 1 audit par mois).",
         }
 
     if target_scope == "bundle":
         offer = SUITE_BUNDLES[clean_plan]
-        product_name = f"SiteCloner + Ultron — {offer['name']}"
+        product_name = f"SiteCloner + Ultron — Offre {offer['name']}"
+        if offer.get("contact_only"):
+            return {
+                "success": True,
+                "mode": "contact",
+                "contact_email": sales_contact_email(),
+                "message": (
+                    "L'offre Entreprise est établie sur devis. "
+                    "Écrivez-nous pour définir votre périmètre et recevoir une proposition."
+                ),
+            }
     elif target_scope == "cloner":
         offer = CLONER_PLANS[clean_plan]
         product_name = f"SiteCloner — {offer['name']}"
     else:
         offer = PLANS[clean_plan]
         product_name = f"Ultron Sécurité — Offre {offer['name']}"
+
+    if not offer.get("price_cents"):
+        return {
+            "success": False,
+            "status_code": 400,
+            "error": "Cette offre ne dispose pas de tarif public. Contactez-nous pour un devis.",
+            "contact_email": sales_contact_email(),
+        }
 
     if stripe_enabled() and not is_admin:
         import stripe

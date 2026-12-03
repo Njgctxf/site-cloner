@@ -1,37 +1,60 @@
 {% extends "store_base.html" %}
 {% block title %}{% if state == 'paid' %}Merci !{% elif state == 'pending' %}Paiement en cours{% else %}Problème de commande{% endif %}{% endblock %}
 {% block content %}
-<main class="store-wrap" style="max-width:720px">
-  <div class="ui-card" style="padding:clamp(24px, 4vw, 40px); text-align:center">
+<main class="store-wrap" style="max-width:740px">
+  <div class="ui-card ui-border-glow" style="padding:clamp(28px, 4.5vw, 46px); text-align:center; border-radius:22px">
 
     {% if state == 'paid' %}
-      <div class="ui-badge ok" style="margin-bottom:16px">Commande confirmée</div>
-      <h1 class="ui-title" style="font-size:clamp(1.8rem, 4vw, 2.6rem); margin-top:0">Merci pour ton achat 🎉</h1>
-      <p class="ui-lead" style="margin:0 auto 22px">
-        {% if order.product_title %}« {{ order.product_title }} » est prêt.{% else %}Ton fichier est prêt.{% endif %}
-        {% if emailed %}Le lien a aussi été envoyé à <strong>{{ order.email }}</strong>.{% endif %}
+      <div class="ui-badge ok" style="margin-bottom:16px">Commande #{{ order.id }} confirmée</div>
+      <h1 class="ui-title" style="font-size:clamp(1.85rem, 4vw, 2.65rem); margin:0 0 12px">Merci pour ton achat !</h1>
+      <p class="ui-lead" style="margin:0 auto 24px">
+        {% if order.product_title %}« {{ order.product_title }} » est prêt à télécharger.{% else %}Ton fichier est prêt.{% endif %}
+        {% if emailed %}Une copie du lien a également été envoyée à <strong>{{ order.email }}</strong>.{% endif %}
       </p>
-      <a class="ui-btn primary" href="{{ link }}" style="padding:12px 24px">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
-        Télécharger mon fichier
-      </a>
-      <p class="notice" style="margin-top:22px; text-align:left">
-        Ce lien reste valable {{ store_link_ttl }} jours et permet {{ store_max_downloads }} téléchargements.
-        Garde-le de côté : il est personnel.
-      </p>
+      <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap">
+        <a class="ui-btn primary" href="{{ link }}" style="padding:12px 26px">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
+          Télécharger mon fichier
+        </a>
+        <button type="button" class="ui-btn ghost" id="copyDlBtn" data-link="{{ link }}">Copier le lien</button>
+      </div>
+      <div class="notice" style="margin-top:26px; text-align:left">
+        Ce lien personnel reste valable <strong>{{ store_link_ttl }} jours</strong> et autorise jusqu'à
+        <strong>{{ store_max_downloads }} téléchargements</strong>. Garde-le précieusement.
+      </div>
     {% elif state == 'pending' %}
-      <div class="ui-badge warn" style="margin-bottom:16px">En attente</div>
-      <h1 class="ui-title" style="font-size:clamp(1.6rem, 3.4vw, 2.2rem); margin-top:0">Paiement en cours de confirmation</h1>
+      <div class="ui-badge warn" style="margin-bottom:16px">Confirmation en cours</div>
+      <h1 class="ui-title" style="font-size:clamp(1.65rem, 3.4vw, 2.25rem); margin:0 0 12px">Paiement en cours de validation</h1>
       <p class="ui-lead" style="margin:0 auto 22px">{{ message or "Stripe n'a pas encore validé la transaction." }}</p>
-      <a class="ui-btn primary" href="{{ request.full_path }}">Recharger la page</a>
-      <p class="notice" style="margin-top:22px">Si le problème persiste, contacte le vendeur avec ton reçu Stripe.</p>
+      <a class="ui-btn primary" href="{{ request.full_path }}">Vérifier à nouveau</a>
+      <p class="notice" style="margin-top:22px">Si le problème persiste, contacte le support avec ton reçu Stripe.</p>
     {% else %}
-      <div class="ui-badge danger" style="margin-bottom:16px">Erreur</div>
-      <h1 class="ui-title" style="font-size:clamp(1.6rem, 3.4vw, 2.2rem); margin-top:0">La commande n'a pas abouti</h1>
+      <div class="ui-badge danger" style="margin-bottom:16px">Attention</div>
+      <h1 class="ui-title" style="font-size:clamp(1.65rem, 3.4vw, 2.25rem); margin:0 0 12px">La commande n'a pas abouti</h1>
       <p class="ui-lead" style="margin:0 auto 22px">{{ message }}</p>
-      <a class="ui-btn" href="{{ url_for('store.index') }}">Retour à la boutique</a>
+      <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+        <a class="ui-btn primary" href="{{ url_for('store.index') }}">Retour à la boutique</a>
+        {% if store_settings.support_email %}
+        <a class="ui-btn ghost" href="mailto:{{ store_settings.support_email }}">Contacter le support</a>
+        {% endif %}
+      </div>
     {% endif %}
 
   </div>
 </main>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const copyBtn = document.getElementById('copyDlBtn');
+if (copyBtn) {
+  copyBtn.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(copyBtn.dataset.link);
+      copyBtn.textContent = 'Lien copié ✓';
+      setTimeout(() => copyBtn.textContent = 'Copier le lien', 2000);
+    } catch {}
+  });
+}
+</script>
 {% endblock %}

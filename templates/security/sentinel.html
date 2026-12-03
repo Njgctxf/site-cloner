@@ -490,13 +490,13 @@
 {% if sentinel_locked %}
 <main id="sentinelEnterpriseGate" style="flex: 1; min-height: 0; overflow-y: auto; display: flex; align-items: center; justify-content: center; padding: 32px 20px; position: relative; z-index: 1;">
     <div class="ui-card" style="max-width: 780px; width: 100%; padding: 34px 30px; text-align: center; border-color: var(--line-strong);">
-        <span class="ui-eyebrow"><span class="dot"></span> Offre Entreprise &bull; Acc&egrave;s Complet Sentinel</span>
+        <span class="ui-eyebrow"><span class="dot"></span> Offre Business &bull; Acc&egrave;s Complet Sentinel</span>
         <h1 style="margin: 14px 0 10px; font-size: clamp(1.5rem, 3vw, 2.2rem); letter-spacing: -0.02em;">
             D&eacute;bloquez toute la Console <span class="ui-grad-text">Ulton Sentinel</span>
         </h1>
         <p style="color: var(--muted); font-size: 0.96rem; max-width: 600px; margin: 0 auto 22px; line-height: 1.6;">
             Votre offre actuelle (<strong style="color: var(--text);">{{ plan_status.plan_name }}</strong>) inclut {{ '1 site par mois avec audit de base' if plan_status.plan_id == 'free' else "jusqu'&agrave; 10 sites par mois et les audits web avanc&eacute;s" }}.
-            L'acc&egrave;s complet &agrave; l'agent autonome <strong>Sentinel IA</strong>, au <strong>Guardian Zero-Trust</strong>, au connecteur <strong>Claude MCP</strong>, au <strong>Bouclier WAF 24/7</strong> et aux rapports SOC fait partie de l'offre <strong>Entreprise (149 &euro; / mois)</strong>.
+            L'acc&egrave;s complet &agrave; l'agent autonome <strong>Sentinel IA</strong>, au <strong>Guardian Zero-Trust</strong>, au connecteur <strong>Claude MCP</strong>, au <strong>Bouclier WAF 24/7</strong> et aux rapports SOC fait partie de l'offre <strong>Business (99 &euro; / mois)</strong>.
         </p>
 
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; text-align: left; margin-bottom: 24px;">
@@ -511,9 +511,14 @@
                 <div style="font-size: 0.8rem; color: var(--muted);">10 sites / mois &bull; Audits avanc&eacute;s &amp; Copilote</div>
             </div>
             <div style="background: var(--grad-soft); border: 1px solid var(--accent-2); border-radius: 14px; padding: 14px;">
-                <div style="font-size: 0.78rem; color: #c4b5fd; text-transform: uppercase; font-weight: 700;">Entreprise</div>
-                <div style="font-size: 1.25rem; font-weight: 800; margin: 4px 0;">149 &euro; <span style="font-size: 0.78rem; font-weight: 500; color: var(--muted);">/ mois</span></div>
+                <div style="font-size: 0.78rem; color: #c4b5fd; text-transform: uppercase; font-weight: 700;">Business</div>
+                <div style="font-size: 1.25rem; font-weight: 800; margin: 4px 0;">99 &euro; <span style="font-size: 0.78rem; font-weight: 500; color: var(--muted);">/ mois</span></div>
                 <div style="font-size: 0.8rem; color: var(--text);">Sites illimit&eacute;s &bull; Tout Sentinel inclus</div>
+            </div>
+            <div style="background: rgba(255,255,255,0.03); border: 1px dashed var(--line-strong); border-radius: 14px; padding: 14px;">
+                <div style="font-size: 0.78rem; color: var(--muted); text-transform: uppercase;">Entreprise</div>
+                <div style="font-size: 1.25rem; font-weight: 800; margin: 4px 0;">Sur devis</div>
+                <div style="font-size: 0.8rem; color: var(--muted);">P&eacute;rim&egrave;tre &amp; SLA sur mesure</div>
             </div>
         </div>
 
@@ -521,8 +526,11 @@
 
         <div style="display: flex; justify-content: center; gap: 12px; flex-wrap: wrap;">
             <button type="button" id="unlockEnterpriseBtn" class="ui-btn primary" onclick="activateEnterprisePlan()">
-                <i class="fa-solid fa-crown"></i> Passer &agrave; Entreprise (149 &euro; / mois)
+                <i class="fa-solid fa-crown"></i> Passer &agrave; Business (99 &euro; / mois)
             </button>
+            <a class="ui-btn ghost" href="mailto:{{ plan_status.contact_email }}?subject=Offre%20Entreprise%20%E2%80%94%20demande%20de%20devis">
+                <i class="fa-solid fa-envelope"></i> Entreprise : nous contacter
+            </a>
             <a href="/__sc/security/" class="ui-btn ghost">
                 <i class="fa-solid fa-arrow-left"></i> Retour &agrave; l'Audit Web
             </a>

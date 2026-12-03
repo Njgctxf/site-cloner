@@ -2,25 +2,91 @@
 {% block title %}Boutique{% endblock %}
 {% block content %}
 <main class="store-wrap">
-  <section class="store-hero">
-    <span class="ui-eyebrow"><span class="dot"></span> Produits numériques · livraison immédiate</span>
-    <h1>Des outils faits main,<br><span class="ui-grad-text">prêts à utiliser.</span></h1>
-    <p class="ui-lead">
-      Logiciels, templates et packs créés par une seule personne.
-      Paiement sécurisé, téléchargement instantané, pas de compte à créer.
+
+  {% if maintenance %}
+  <div class="ui-card" style="max-width:640px;margin:48px auto;padding:42px 32px;text-align:center">
+    <span class="ui-badge warn" style="margin-bottom:14px">Maintenance en cours</span>
+    <h1 class="ui-title" style="margin:8px 0 12px;font-size:clamp(1.7rem,3.5vw,2.3rem)">La boutique fait peau neuve</h1>
+    <p class="ui-lead" style="margin:0 auto 22px">
+      Nous préparons de nouveaux sites et templates. Reviens très vite !
     </p>
+    {% if store_settings.support_email %}
+    <a class="ui-btn primary" href="mailto:{{ store_settings.support_email }}">Contacter le support</a>
+    {% endif %}
+  </div>
+  {% else %}
+
+  {% if admin and store_settings.maintenance == '1' %}
+  <div class="notice warn" style="margin-bottom:18px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+    <span><strong>Mode maintenance actif :</strong> seuls les administrateurs voient actuellement la boutique.</span>
+    <a class="ui-btn ghost" style="padding:6px 12px;font-size:.8rem" href="{{ url_for('store.admin', tab='settings') }}">Ouvrir aux visiteurs</a>
+  </div>
+  {% endif %}
+
+  <section class="store-hero">
+    {% if store_settings.hero_badge %}
+    <span class="ui-eyebrow"><span class="dot"></span> {{ store_settings.hero_badge }}</span>
+    {% endif %}
+    <h1>{{ store_settings.hero_title }}</h1>
+    {% if store_settings.hero_subtitle %}
+    <p class="lead">{{ store_settings.hero_subtitle }}</p>
+    {% endif %}
+    <div class="trust-strip">
+      <span>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+        Paiement sécurisé Stripe
+      </span>
+      <span>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+        Téléchargement instantané
+      </span>
+      <span>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+        Code source complet inclus
+      </span>
+      <span>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
+        Aucun compte à créer
+      </span>
+    </div>
   </section>
 
   {% if products %}
-  <div class="store-grid">
+  <div class="filter-bar">
+    <div class="filter-pills" id="catPills">
+      <button type="button" class="pill-btn on" data-cat="all">Tous ({{ products|length }})</button>
+      {% for cat in categories %}
+      <button type="button" class="pill-btn" data-cat="{{ cat|lower }}">{{ cat }}</button>
+      {% endfor %}
+      {% if store_settings.downloads_enabled == '1' %}
+      <button type="button" class="pill-btn" data-price="free">Gratuit</button>
+      {% endif %}
+    </div>
+    <div class="search-box">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+      <input id="shopSearch" type="search" placeholder="Rechercher un site, un template…">
+    </div>
+  </div>
+
+  <div class="store-grid" id="productGrid">
     {% for p in products %}
-    <a class="ui-card hover store-card" href="{{ url_for('store.product_page', slug=p.slug) }}">
+    <a class="store-card"
+       href="{{ url_for('store.product_page', slug=p.slug) }}"
+       data-title="{{ (p.title ~ ' ' ~ (p.tagline or '') ~ ' ' ~ (p.category or ''))|lower }}"
+       data-cat="{{ (p.category or 'Template')|lower }}"
+       data-free="{{ '1' if p.price_cents == 0 else '0' }}">
       <div class="cover">
+        <div class="cover-badges">
+          <span class="cover-pill">{{ p.category or 'Template' }}</span>
+          {% if p.demo_url %}
+          <span class="cover-pill demo">Démo live</span>
+          {% endif %}
+        </div>
         {% if p.cover %}
         <img src="{{ url_for('store.media', pid=p.id, filename=p.cover) }}" alt="{{ p.title }}" loading="lazy">
         {% else %}
         <span class="ph">
-          <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8.5v11a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 19.5v-11"/><path d="M3 8.5 12 3l9 5.5"/><path d="M3 8.5h18M12 3v18"/></svg>
+          <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8.5v11a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 19.5v-11"/><path d="M3 8.5 12 3l9 5.5"/><path d="M3 8.5h18M12 3v18"/></svg>
         </span>
         {% endif %}
       </div>
@@ -28,13 +94,23 @@
         <h3>{{ p.title }}</h3>
         {% if p.tagline %}<p>{{ p.tagline }}</p>{% endif %}
         <div class="foot">
+          {% if store_settings.downloads_enabled == '1' %}
           <span class="price{% if p.price_cents == 0 %} free{% endif %}">{{ money(p.price_cents, p.currency) }}</span>
-          <span class="ui-badge{% if p.price_cents == 0 %} ok{% endif %}">{% if p.price_cents == 0 %}Gratuit{% else %}Acheter{% endif %}</span>
+          <span class="card-cta">{% if p.price_cents == 0 %}Télécharger →{% else %}Voir le pack →{% endif %}</span>
+          {% else %}
+          <span class="ui-badge accent">Aperçu web</span>
+          <span class="card-cta">Ouvrir la fiche →</span>
+          {% endif %}
         </div>
       </div>
     </a>
     {% endfor %}
   </div>
+
+  <div id="emptyFilter" class="ui-empty" style="display:none;margin-top:20px">
+    <p>Aucun produit ne correspond à ta recherche.</p>
+  </div>
+
   {% else %}
   <div class="ui-empty">
     <div class="big">
@@ -42,9 +118,58 @@
     </div>
     <p>La boutique est encore vide.</p>
     {% if admin %}
-    <p style="margin-top:12px"><a class="ui-btn primary" href="{{ url_for('store.admin') }}">Ajouter mon premier produit</a></p>
+    <div style="margin-top:16px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+      <a class="ui-btn primary" href="{{ url_for('store.admin', tab='sites') }}">Publier un site cloné en 1 clic</a>
+      <a class="ui-btn ghost" href="{{ url_for('store.admin', tab='products') }}">Créer un produit manuel</a>
+    </div>
     {% endif %}
   </div>
   {% endif %}
+  {% endif %}
 </main>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(() => {
+  const grid = document.getElementById('productGrid');
+  if (!grid) return;
+  const cards = Array.from(grid.querySelectorAll('.store-card'));
+  const pills = Array.from(document.querySelectorAll('#catPills .pill-btn'));
+  const search = document.getElementById('shopSearch');
+  const empty = document.getElementById('emptyFilter');
+  let activeCat = 'all';
+  let freeOnly = false;
+
+  function apply() {
+    const q = (search ? search.value : '').trim().toLowerCase();
+    let shown = 0;
+    cards.forEach(card => {
+      const matchCat = activeCat === 'all' || card.dataset.cat === activeCat;
+      const matchPrice = !freeOnly || card.dataset.free === '1';
+      const matchQ = !q || (card.dataset.title || '').includes(q);
+      const ok = matchCat && matchPrice && matchQ;
+      card.style.display = ok ? '' : 'none';
+      if (ok) shown++;
+    });
+    if (empty) empty.style.display = shown ? 'none' : '';
+  }
+
+  pills.forEach(btn => {
+    btn.addEventListener('click', () => {
+      pills.forEach(b => b.classList.remove('on'));
+      btn.classList.add('on');
+      if (btn.dataset.price === 'free') {
+        activeCat = 'all';
+        freeOnly = true;
+      } else {
+        activeCat = btn.dataset.cat || 'all';
+        freeOnly = false;
+      }
+      apply();
+    });
+  });
+  if (search) search.addEventListener('input', apply);
+})();
+</script>
 {% endblock %}

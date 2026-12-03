@@ -1,3 +1,13 @@
+---
+title: SiteCloner Studio
+emoji: 🚀
+colorFrom: blue
+colorTo: indigo
+sdk: docker
+app_port: 7860
+pinned: false
+---
+
 # ⚡ SiteCloner — outil de web design
 
 Clone un site pour en récupérer **les assets et le code propre**, puis range/explore les pages

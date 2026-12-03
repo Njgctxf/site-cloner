@@ -16,6 +16,7 @@ The clone no longer talks to the original website.
 """
 
 import hashlib
+import html as _html
 import json
 import mimetypes
 import os
@@ -51,7 +52,7 @@ TEXT_TYPES = ("text/", "application/javascript", "application/x-javascript", "ap
               "application/xml", "image/svg+xml", "application/manifest+json", "application/ld+json")
 
 DEEP_SCAN_RE = re.compile(
-    r"""["'`]([^"'`\s\\<>(){}]{1,300}?\.(?:glb|gltf|drc|ktx2|exr|hdr|wasm|riv|basis|bin|mp3|mp4|webm|ogg|wav|"""
+    r"""["'`]([^"'`\s\\<>(){}]{1,300}?\.(?:glb|gltf|drc|ktx2|exr|hdr|wasm|riv|basis|bin|dat|buf|fnt|font|icon|obj|fbx|usdz|mp3|m4a|mp4|webm|ogg|wav|"""
     r"""woff2?|ttf|otf|png|jpe?g|webp|avif|gif|svg|json|css|mjs|js|ico))(?:\?[^"'`\s\\<>]*)?["'`]""",
     re.I)
 
@@ -86,14 +87,17 @@ P(HTMLImageElement,'src');P(HTMLScriptElement,'src');P(HTMLLinkElement,'href');P
 P(HTMLSourceElement,'src');P(HTMLIFrameElement,'src');P(HTMLVideoElement,'poster');
 try{var W=window.Worker;if(W)window.Worker=function(u,o){return new W(fix(String(u)),o);};window.Worker.prototype=W.prototype;}catch(e){}
 function abs(d,n){if(typeof d==='string')return d.indexOf('/_ext/')===0?location.origin+d:d;if(n>4||!d||typeof d!=='object')return d;
-if(Array.isArray(d))return d.map(function(x){return abs(x,n+1);});if(Object.getPrototypeOf(d)!==Object.prototype)return d;var o={};for(var k in d)o[k]=abs(d[k],n+1);return o;}
-try{var wp=Worker.prototype.postMessage;Worker.prototype.postMessage=function(d){arguments[0]=abs(d,0);return wp.apply(this,arguments);};}catch(e){}
+if(Array.isArray(d)){var c=!1,a=d.map(function(x){var y=abs(x,n+1);if(y!==x)c=!0;return y;});return c?a:d;}
+if(Object.getPrototypeOf(d)!==Object.prototype)return d;var c=!1,o={};for(var k in d){var v=d[k],nv=abs(v,n+1);if(nv!==v)c=!0;o[k]=nv;}return c?o:d;}
+try{if(Object.keys(M).length){var wp=Worker.prototype.postMessage;Worker.prototype.postMessage=function(d){var nd=abs(d,0);if(nd!==d)arguments[0]=nd;return wp.apply(this,arguments);};}}catch(e){}
+try{if(window.AudioWorklet){var am=AudioWorklet.prototype.addModule;AudioWorklet.prototype.addModule=function(u,o){return am.call(this,fix(String(u)),o);};}}catch(e){}
+try{var ES=window.EventSource;if(ES)window.EventSource=function(u,o){return new ES(fix(String(u)),o);};}catch(e){}
 try{navigator.sendBeacon=function(){return true;};}catch(e){}
 })();</script>"""
 
 
 ENTER_JS = r"""() => {
-  const re = /^(enter|enter site|enter experience|start|start experience|explore|discover|begin|continue|skip|skip intro|play|go|let'?s go|sound on|sound off|with sound|without sound|enable sound|turn on sound|mute|unmute|accept|ok|got it|entrer|commencer|d[ée]couvrir|explorer|continuer|passer|avec son|sans son)$/i;
+  const re = /^(enter|enter site|enter experience|enter without sound|start|start experience|click to enter|click to start|click anywhere to start|tap to start|launch|launch experience|explore|discover|begin|continue|continue without sound|skip|skip intro|play|go|let'?s go|sound on|sound off|with sound|without sound|enable sound|turn on sound|mute|unmute|accept|ok|got it|entrer|commencer|d[ée]couvrir|explorer|continuer|passer|avec son|sans son)$/i;
   const els = [...document.querySelectorAll('button, a, [role=button], div, span')].filter(e => {
     const t = (e.innerText || e.getAttribute('aria-label') || '').trim();
     if (!t || t.length > 30 || !re.test(t)) return false;
@@ -127,11 +131,21 @@ def interact(page, long=False, calm=0.8):
             page.wait_for_timeout(150)
     try:
         # Quiet-window caps: idle() already exits as soon as requests stop, so these are only the worst case
-        idle(3000 if long else 1800)
+        idle(6000 if long else 2500)
+        clicked_html = 0
         for _ in range(2):  # preloader then intro screen
             if page.evaluate(ENTER_JS):
+                clicked_html += 1
                 page.wait_for_timeout(700)
                 idle(2000 if long else 1100)
+        if not clicked_html and long:
+            # 3D WebGL experiences often render their "Enter / Begin" button inside <canvas>
+            box = page.evaluate("() => { const c = document.querySelector('canvas'); if (!c) return null; const r = c.getBoundingClientRect(); return r.width > 100 && r.height > 100 ? {x: r.left, y: r.top, w: r.width, h: r.height} : null; }")
+            if box:
+                for rx, ry in ((0.5, 0.82), (0.5, 0.5)):
+                    page.mouse.click(box["x"] + box["w"] * rx, box["y"] + box["h"] * ry)
+                    page.wait_for_timeout(800)
+                idle(3000)
         for x, y in [(200, 200), (1200, 250), (720, 450)]:
             page.mouse.move(x, y, steps=4)
         page.mouse.move(720, 450)
@@ -211,7 +225,8 @@ def launch(pw, extra):
         "--disable-gpu-sandbox",
         "--ignore-gpu-blocklist",
         "--enable-gpu-rasterization",
-        "--enable-unsafe-swiftshader"
+        "--enable-unsafe-swiftshader",
+        "--disable-blink-features=AutomationControlled",
     ] + extra
 
     errors = []
@@ -310,6 +325,7 @@ class Cloner:
         self._hangs, self._hang_lock = {}, threading.Lock()  # host -> consecutive timeouts (see _guess_get)
         self._deep_scanned = set()   # files already searched for hidden asset URLs (never re-scan a file)
         self._deep_tried = set()     # guessed URLs already requested (never ask for the same guess twice)
+        self._spa_routes = set()     # internal routes discovered inside JSON/JS configs (e.g. "/assemble")
         self.total_bytes = 0
         self.session = requests.Session(impersonate="chrome124")
         self.session.headers.update({"Referer": self.start_url})
@@ -329,7 +345,8 @@ class Cloner:
     def rel_path(self, url, ctype):
         p = urllib.parse.urlparse(url)
         path = urllib.parse.unquote(p.path)
-        is_html = "html" in ctype
+        ext = os.path.splitext(path)[1].lower()
+        is_html = "html" in ctype and (not ext or ext in (".html", ".htm", ".php", ".asp", ".aspx", ".jsp", ".cfm"))
         if is_html:
             if not path.lower().endswith((".html", ".htm")):
                 path = path.rstrip("/") + "/index.html"
@@ -348,8 +365,13 @@ class Cloner:
 
     def save(self, url, ctype, body):
         url = urllib.parse.urldefrag(url)[0]
+        if not body:
+            return ""
         ctype = (ctype or "").split(";")[0].strip().lower()
-        if not ctype:
+        path_ext = os.path.splitext(urllib.parse.urlparse(url).path)[1].lower()
+        if path_ext and path_ext not in (".html", ".htm", ".php", ".asp", ".aspx", ".jsp", ".cfm") and (not ctype or ctype in ("text/html", "text/plain")):
+            ctype = mimetypes.guess_type(urllib.parse.urlparse(url).path)[0] or "application/octet-stream"
+        elif not ctype:
             ctype = mimetypes.guess_type(urllib.parse.urlparse(url).path)[0] or "application/octet-stream"
         rel = self.rel_path(url, ctype)
         target = self.dest / rel
@@ -396,8 +418,9 @@ class Cloner:
                         self.map[self.key_of(url)] = {"r": dest_key}
                 return
             if status == 404 and req.resource_type == "document" and self.is_origin(urllib.parse.urlparse(url).netloc):
-                # the site's own "not found" page (client routers link to it): keep it, it is part of the site
-                if "html" in resp.headers.get("content-type", ""):
+                # Only keep an explicit 404/not-found page; never poison a route that exists under a locale prefix
+                p_low = urllib.parse.urlparse(url).path.lower()
+                if "html" in resp.headers.get("content-type", "") and ("404" in p_low or "not-found" in p_low):
                     self.save(url, "text/html", resp.body())
                 return
             if status not in (200, 206):
@@ -406,9 +429,16 @@ class Cloner:
                 self.partial.add(url)
                 return
             ctype = resp.headers.get("content-type", "")
-            if "html" in ctype and not self.is_origin(urllib.parse.urlparse(url).netloc):
+            path_ext = os.path.splitext(urllib.parse.urlparse(url).path)[1].lower()
+            is_binary_ext = bool(path_ext and path_ext not in TEXT_EXT and path_ext not in (".htm", ".php", ".asp", ".aspx", ".jsp", ".cfm", ".csv", ".md", ".vtt", ".srt", ".glsl", ".frag", ".vert"))
+            if "html" in ctype and not is_binary_ext and not self.is_origin(urllib.parse.urlparse(url).netloc):
                 return  # third-party pages (editor links, embeds) are not part of the clone
+            if ctype.split(";")[0].strip().lower().startswith("text/") and is_binary_ext:
+                self.partial.add(url)  # browser decodes text/* as UTF-8 and corrupts binary bytes: refetch raw bytes
+                return
             body = resp.body()
+            if not body:
+                return  # prefetch / modulepreload / aborted responses can yield empty body; never poison cache with 0-byte files
             self.save(url, ctype, body)
             if req.resource_type == "document" and "html" in ctype:
                 self.pages[urllib.parse.urldefrag(url)[0]] = self.captured[urllib.parse.urldefrag(url)[0]]
@@ -478,6 +508,7 @@ class Cloner:
             "--disable-features=PreloadMediaEngagementData,MediaEngagementBypassAutoplayPolicies"])
         context = browser.new_context(user_agent=UA, viewport={"width": 1440, "height": 900},
                                       service_workers="block", ignore_https_errors=True)
+        context.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
         context.route("**/*", lambda r: r.abort() if BLOCKED.search(r.request.url) else r.continue_())
         context.on("response", self.on_response)
         return browser, context
@@ -579,13 +610,16 @@ class Cloner:
     # ---------- completing the capture ----------
     def refetch_partial(self):
         def get(u):
-            try:
-                r = self.session.get(u, timeout=60)
-                if r.status_code == 200:
-                    self.save(u, r.headers.get("content-type", ""), r.content)
-            except Exception:
-                self.errors.append(u)
-        with ThreadPoolExecutor(8) as ex:
+            for attempt in range(2):
+                try:
+                    r = self.session.get(u, timeout=180)
+                    if r.status_code == 200 and r.content:
+                        self.save(u, r.headers.get("content-type", ""), r.content)
+                        return
+                except Exception:
+                    if attempt == 1:
+                        self.errors.append(u)
+        with ThreadPoolExecutor(4) as ex:
             list(ex.map(get, [u for u in self.partial if u not in self.captured]))
 
     def _guess_get(self, url, timeout=20):
@@ -593,8 +627,9 @@ class Cloner:
         cartier.com) hold every unknown URL open until the timeout, so hundreds of guesses cost hours: a host that
         times out DEEP_SCAN_MAX_HANGS times in a row is not asked again. Returns the response, or None."""
         host = urllib.parse.urlparse(url).netloc
+        is_orig = self.is_origin(host)
         with self._hang_lock:
-            if self._hangs.get(host, 0) >= self.DEEP_SCAN_MAX_HANGS:
+            if not is_orig and self._hangs.get(host, 0) >= self.DEEP_SCAN_MAX_HANGS:
                 return None
         try:
             r = self.session.get(url, timeout=timeout)
@@ -628,6 +663,11 @@ class Cloner:
                     text = (self.dest / rel).read_text(encoding="utf-8", errors="ignore")
                 except Exception:
                     continue
+                if rel.lower().endswith(".json"):
+                    for mr in re.finditer(r'"(?:url|href|route)"\s*:\s*"(/(?!/|_|api/)[a-zA-Z0-9_/-]{1,60})"', text):
+                        u_rt = urllib.parse.urljoin(origin_root, mr.group(1))
+                        if self.norm_page(u_rt):
+                            self._spa_routes.add(self.norm_page(u_rt))
                 for m in DEEP_SCAN_RE.finditer(text):
                     raw = m.group(0)[1:-1]
                     if "${" in raw or raw.startswith(("data:", "blob:")) or BLOCKED.search(raw):
@@ -667,16 +707,14 @@ class Cloner:
                     if r is None:
                         continue
                     ct = r.headers.get("content-type", "")
-                    if r.status_code == 200 and "text/html" not in ct and r.content:
+                    if r.status_code == 200 and r.content and not ("text/html" in ct and r.content.lstrip()[:64].lower().startswith((b"<!doctype", b"<html", b"<head", b"<body"))):
                         self.save(u, ct, r.content)
                         hits[0] += 1
                         return True
                 return False
-            with ThreadPoolExecutor(16) as ex:
+            with ThreadPoolExecutor(8) as ex:
                 list(ex.map(fetch, todo))
-            # a pass that finds almost nothing means this site hides no more static assets: stop instead of
-            # spending the remaining budget on guesses
-            if hits[0] < max(1, len(todo) // 50):
+            if hits[0] == 0:
                 break
 
     # ---------- making the clone self-contained ----------
@@ -750,8 +788,17 @@ class Cloner:
                 continue
             is_html = "html" in ctype or rel.lower().endswith((".html", ".htm"))
             is_js = os.path.splitext(rel)[1].lower() in (".js", ".mjs")
-            if is_js or rel.lower().endswith(".json"):
-                continue  # code/data stay byte-identical; requests are re-routed at runtime (import map + shim)
+            if is_js:
+                new = text
+                if "Unauthorized domain" in new:
+                    new = re.sub(r'\bthrow\s+(?:new\s+)?Error\(\s*["\']Unauthorized domain["\']\s*\)', "void 0", new)
+                if "Stripe.js must be loaded from js.stripe.com" in new:
+                    new = re.sub(r'\bthrow\s+(?:new\s+)?Error\(\s*["\']Stripe\.js must be loaded from js\.stripe\.com[^"\']*["\']\s*\)', "void 0", new)
+                if new != text:
+                    f.write_text(new, encoding="utf-8")
+                continue  # other JS stays byte-identical; requests are re-routed at runtime (import map + shim)
+            if rel.lower().endswith(".json"):
+                continue
             elif is_html:
                 # Next.js flight data is set aside and rewritten length-aware (see _rewrite_flight)
                 held = []
@@ -766,9 +813,17 @@ class Cloner:
                     new = ext_html.sub(ext_sub, new)
             if is_html:
                 new = sc_src.sub("", new)
-                # Next.js flight data (self.__next_f.push) carries the layout tree, GTM tags included: dropping one
-                # chunk breaks the whole stream ("This page couldn't load"); the runtime shim blocks the tracker itself
-                new = sc_inline.sub(lambda m: m.group(0) if "__next_f" in m.group(0)[:160] or len(m.group(0)) > 3000 else "", new)
+                # Next.js flight data (self.__next_f.push) and framework config/state scripts (window.__NUXT__,
+                # __NEXT_DATA__, etc.) may mention a GTM/tracker URL inside config: never drop them
+                def _keep_inline(m):
+                    s = m.group(0)
+                    head = s[:250]
+                    if (len(s) > 3000 or "__next_f" in head or "__NUXT__" in head or "__NEXT_DATA__" in head
+                            or "__INITIAL_STATE__" in head or "__APOLLO_STATE__" in head
+                            or 'type="application/json"' in head or 'type="application/ld+json"' in head):
+                        return s
+                    return ""
+                new = sc_inline.sub(_keep_inline, new)
                 new = noscript_iframe.sub("", new)
                 new = link_blocked.sub("", new)
                 new = re.sub(r"\s+integrity=(\"[^\"]*\"|'[^']*')", "", new, flags=re.I)
@@ -823,7 +878,7 @@ class Cloner:
         dirty = set()
         with sync_playwright() as pw:
             # one browser for every round: closing/launching Chrome costs ~3 s each time
-            b = launch(pw, ["--ignore-gpu-blocklist", "--autoplay-policy=no-user-gesture-required", "--mute-audio"])
+            b = launch(pw, ["--enable-webgl", "--ignore-gpu-blocklist", "--autoplay-policy=no-user-gesture-required", "--mute-audio"])
             try:
                 for rnd in range(rounds):
                     (self.dest / "_map.json").write_text(json.dumps(self.map, ensure_ascii=False), encoding="utf-8")
@@ -835,7 +890,8 @@ class Cloner:
                     try:
                         ctx = b.new_context(service_workers="block", viewport={"width": 1440, "height": 900})
                         ctx.route("**/*", lambda r: r.continue_() if r.request.url.startswith((base, "data:", "blob:")) else r.abort())
-                        pages = sorted(self.pages.keys(), key=lambda u: (urllib.parse.urlparse(u).path.count("/"), u))[:max_visit] or [self.start_url]
+                        candidate_pages = set(self.pages.keys()) | set(getattr(self, "_spa_routes", ()))
+                        pages = sorted(candidate_pages, key=lambda u: (urllib.parse.urlparse(u).path.count("/"), u))[:max_visit] or [self.start_url]
                         if rnd and dirty:
                             pages = [u for u in pages if u in dirty]
                         dirty = set()
@@ -846,9 +902,9 @@ class Cloner:
                             try:
                                 pu = urllib.parse.urlparse(u)
                                 p.goto(base + (pu.path or "/") + (("?" + pu.query) if pu.query else ""), wait_until="load", timeout=45000)
-                                # local server answers in ms: a short quiet window is enough to see every miss
-                                interact(p, long=False, calm=0.35)
-                                p.wait_for_timeout(150)
+                                # Give WebGL/custom-elements time to initialize and trigger lazy 3D/audio fetches on round 0
+                                interact(p, long=(rnd == 0), calm=1.1 if rnd == 0 else 0.45)
+                                p.wait_for_timeout(900 if rnd == 0 else 200)
                                 if rnd == 0:
                                     self._nav_probe(p, base, u, probed, nav_deadline)
                             except Exception:
@@ -866,9 +922,10 @@ class Cloner:
                         path = mp.path
                         if path in ("/", "") or os.path.splitext(path)[1].lower() in (".html", ".htm") or path.startswith("/preview/"):
                             continue
-                        m = re.match(r"^/_ext/([^/]+)(/.*)?$", urllib.parse.unquote(path))
+                        # Preserve %2F / %20 encoding on /_ext/ paths (required by S3/CloudFront/Webflow CDNs)
+                        m = re.match(r"^/_ext/([^/]+)(/.*)?$", path)
                         if m:
-                            target = f"https://{m.group(1)}{m.group(2) or '/'}"
+                            target = f"https://{urllib.parse.unquote(m.group(1))}{m.group(2) or '/'}"
                         else:
                             target = origin_root + path
                         if mp.query:
@@ -878,7 +935,7 @@ class Cloner:
                         except Exception:
                             continue
                         ct = r.headers.get("content-type", "")
-                        if r.status_code == 200 and r.content and "text/html" not in ct:
+                        if r.status_code == 200 and r.content and not ("text/html" in ct and r.content.lstrip()[:64].lower().startswith((b"<!doctype", b"<html", b"<head", b"<body"))):
                             self.save(target, ct, r.content)
                             fetched += 1
                     self.cb(3, 4, f"Réparation {rnd + 1} : {fetched} fichiers manquants récupérés")
@@ -897,9 +954,13 @@ class Cloner:
         root = f"{p.scheme}://{p.netloc}"
         data = json.loads((Path(dest) / "_map.json").read_text(encoding="utf-8"))
         for key, e in data.items():
-            c.map[key] = e
             if "f" not in e:
+                c.map[key] = e
                 continue
+            fp = Path(dest) / e["f"]
+            if not fp.is_file() or fp.stat().st_size == 0:
+                continue  # skip missing or 0-byte poisoned files so heal/complete re-fetches them
+            c.map[key] = e
             if key.startswith("/_ext/"):
                 host, _, rest = key[6:].partition("/")
                 url = f"https://{host}/{rest}"
@@ -924,7 +985,7 @@ class Cloner:
             except OSError:
                 continue
             for m in self.IMG_REF.finditer(text):
-                host, path = m.group(1), m.group(2)
+                host, path = m.group(1), _html.unescape(m.group(2))
                 if not (self.dest / "_ext" / host / urllib.parse.unquote(path)).exists():
                     want[f"https://{host}/{path}"] = True
 
@@ -943,13 +1004,17 @@ class Cloner:
         return got
 
     ASSET_REF = re.compile(
-        r"(?<![\w.:/])(/(?!/)[^\s\"'<>()\\,]+?\.(?:css|js|mjs|woff2?|ttf|otf|png|jpe?g|webp|avif|gif|svg|ico|mp4|webm)"
+        r"(?<![\w.:/])(/(?!/)[^\s\"'<>()\\,]+?\.(?:css|js|mjs|woff2?|ttf|otf|png|jpe?g|webp|avif|gif|svg|ico|"
+        r"mp4|webm|mp3|m4a|ogg|wav|glb|gltf|exr|hdr|ktx2|drc|basis|wasm|bin|dat|buf|fnt|font|icon|obj|fbx|usdz|riv|json)"
         r"(?:\?[^\s\"'<>()\\,]*)?)(?=[\s\"'<>()\\,]|$)", re.I)
+    DIR_PREFIX_RE = re.compile(
+        r"""["'`](/(?:assets|static|media|models|webgl|webgl-data|textures|images|audio|fonts|data|files|dist|public|3d|glb)(?:/[\w.-]+){0,4}/)["'`]""",
+        re.I)
     CSS_URL = re.compile(r"url\(\s*['\"]?([^'\")]+?)['\"]?\s*\)", re.I)
     # assets named in scripts, often built at runtime (`${base}glb/model.glb`): a quoted or template-literal path
     JS_REF = re.compile(
         r"(?:[\"'`]|\})((?:\./|/)?[\w@%+~-]+(?:/[\w@%+~.-]+)*\."
-        r"(?:glb|gltf|bin|hdr|exr|ktx2|basis|wasm|drc|mp3|m4a|ogg|wav|mp4|webm|png|jpe?g|webp|avif|gif|svg|woff2?))(?=[\"'`?#])", re.I)
+        r"(?:glb|gltf|bin|dat|buf|fnt|font|icon|obj|fbx|usdz|riv|hdr|exr|ktx2|basis|wasm|drc|mp3|m4a|ogg|wav|mp4|webm|png|jpe?g|webp|avif|gif|svg|woff2?|js|mjs|css|json))(?=[\"'`?#])", re.I)
     # three.js decoders: only the folder is in the code, the loader appends its standard file names
     DECODER_PATH = re.compile(r"set(Decoder|Transcoder)Path\(\s*[\"'`]([^\"'`]+)[\"'`]")
     DECODER_FILES = {"Decoder": ("draco_decoder.js", "draco_decoder.wasm", "draco_wasm_wrapper.js"),
@@ -962,9 +1027,26 @@ class Cloner:
         sp = urllib.parse.urlparse(self.start_url)
         root = f"{sp.scheme}://{sp.netloc}"
         by_rel = {rel: url for url, rel in self.captured.items()}
+        with self._hang_lock:
+            self._hangs.clear()  # do not let deep_scan guess timeouts block confirmed asset references
         tried, got = set(), 0
         for _ in range(rounds):
             want = []
+            # Collect explicit asset folder paths declared in HTML/JSON/JS (e.g. data-path="/assets/lisa/sixty/")
+            explicit_dirs = set()
+            for rel_d in sorted({v["f"] for v in self.map.values() if "f" in v}):
+                if os.path.splitext(rel_d)[1].lower() in (".html", ".htm", ".json", ".js", ".mjs"):
+                    try:
+                        td = (self.dest / rel_d).read_text(encoding="utf-8", errors="ignore")
+                        for md in self.DIR_PREFIX_RE.finditer(td):
+                            explicit_dirs.add(md.group(1))
+                            if len(explicit_dirs) >= 24:
+                                break
+                    except OSError:
+                        pass
+                if len(explicit_dirs) >= 24:
+                    break
+
             for rel in sorted({v["f"] for v in self.map.values() if "f" in v}):
                 low = rel.lower()
                 is_js = low.endswith((".js", ".mjs"))
@@ -975,9 +1057,76 @@ class Cloner:
                 except OSError:
                     continue
                 refs = [m.group(1) for m in self.ASSET_REF.finditer(text)]
-                if is_js:  # relative names are resolved from the site root, where such bundles point their base
-                    refs += ["/" + m.group(1).lstrip("./") if not m.group(1).startswith("/") else m.group(1)
-                             for m in self.JS_REF.finditer(text) if "/" in m.group(1).lstrip("./")]
+                if is_js:
+                    # Learn directory prefixes per extension from already-captured origin files (e.g. .drc -> /assets/geometries/)
+                    ext_prefixes = {}
+                    for k_cap in self.map:
+                        if k_cap.startswith("/_ext/") or "?" in k_cap:
+                            continue
+                        k_ext = os.path.splitext(k_cap)[1].lower()
+                        if not k_ext:
+                            continue
+                        parts = [seg for seg in k_cap.split("/")[:-1] if seg]
+                        s_pref = ext_prefixes.setdefault(k_ext, set())
+                        for depth in range(1, min(len(parts), 2) + 1):
+                            s_pref.add("/" + "/".join(parts[:depth]) + "/")
+
+                    base_url = by_rel.get(rel, "")
+                    for m in self.JS_REF.finditer(text):
+                        raw = m.group(1)
+                        if raw.startswith("/"):
+                            refs.append(raw)
+                        else:
+                            clean_raw = raw.lstrip("./")
+                            r_ext = os.path.splitext(clean_raw)[1].lower()
+                            cands_rel = []
+                            if raw.startswith("./") and base_url:
+                                cands_rel.append(urllib.parse.urljoin(base_url, raw))
+                            if "/" in clean_raw:
+                                cands_rel.append("/" + clean_raw)
+                            # Try learned directory prefixes and explicit HTML/JS asset folders (e.g. `${e}lisa.glb`)
+                            if r_ext not in (".js", ".mjs", ".css", ".html"):
+                                for pref in sorted(ext_prefixes.get(r_ext, ()) | (explicit_dirs if m.group(0).startswith("}") or "/" not in clean_raw else set())):
+                                    cands_rel.append(pref + clean_raw)
+                            # Skip all candidates if any variant is already captured
+                            if any((root + c if c.startswith("/") else c) in self.captured for c in cands_rel):
+                                continue
+                            refs.extend(cands_rel)
+                    # Extract Webpack chunk hash maps: {0:"bc4b6a",1:"65ea6b",...}[t]+".js"
+                    for m_wp in re.finditer(
+                        r"""\{((?:["']?\w+["']?\s*:\s*["'][0-9a-f]{6,20}["']\s*,?\s*)+)\}\s*\[\s*\w+\s*\]\s*\+\s*["'](\.(?:chunk\.)?(?:js|mjs|css))["']""",
+                        text,
+                    ):
+                        ext_wp = m_wp.group(2)
+                        for cid, chash in re.findall(r"""["']?(\w+)["']?\s*:\s*["']([0-9a-f]{6,20})["']""", m_wp.group(1)):
+                            if base_url:
+                                refs.append(urllib.parse.urljoin(base_url, f"{cid}.{chash}{ext_wp}"))
+                                refs.append(urllib.parse.urljoin(base_url, f"{cid}-{chash}{ext_wp}"))
+                    # Also resolve extensionless asset strings (e.g. "avatar/avatar-bones" -> /assets/geometries/avatar/avatar-bones.drc)
+                    folder_ext_map = {}
+                    for k_cap in self.map:
+                        if k_cap.startswith("/_ext/") or "?" in k_cap:
+                            continue
+                        k_ext = os.path.splitext(k_cap)[1].lower()
+                        if k_ext in (".drc", ".glb", ".gltf", ".ktx2", ".ogg", ".mp3", ".wav", ".bin", ".buf"):
+                            parts = [seg for seg in k_cap.split("/")[:-1] if seg]
+                            for idx_p, seg in enumerate(parts):
+                                if idx_p > 0:
+                                    folder_ext_map.setdefault(seg + "/", set()).add(("/" + "/".join(parts[:idx_p]) + "/", k_ext))
+                    if folder_ext_map:
+                        extless_added = 0
+                        for m_el in re.finditer(r"""["'`]([a-zA-Z0-9_-]+/[a-zA-Z0-9_./-]{2,80})["'`]""", text):
+                            if extless_added >= 120:
+                                break
+                            val = m_el.group(1).lstrip("./")
+                            if "." in val.rsplit("/", 1)[-1]:
+                                continue
+                            top_dir = val.split("/", 1)[0] + "/"
+                            for base_pref, k_ext in folder_ext_map.get(top_dir, ()):
+                                cand = base_pref + val + k_ext
+                                if (root + cand) not in self.captured:
+                                    refs.append(cand)
+                                    extless_added += 1
                     for m in self.DECODER_PATH.finditer(text):
                         folder = m.group(2) if m.group(2).endswith("/") else m.group(2) + "/"
                         if folder.startswith(("http://", "https://", "/")):
@@ -988,6 +1137,7 @@ class Cloner:
                     refs += [urllib.parse.urljoin(by_rel[rel], u) for u in self.CSS_URL.findall(text)
                              if not u.startswith(("data:", "#"))]
                 for r in refs:
+                    r = _html.unescape(r)
                     if r.startswith("/_ext/"):
                         host, _, rest = r[6:].partition("/")
                         url = f"https://{host}/{rest}"
@@ -1010,11 +1160,13 @@ class Cloner:
                 break
 
             def get(url):
-                video = urllib.parse.urlparse(url).path.lower().endswith((".mp4", ".webm"))
-                r = self._guess_get(url, timeout=180 if video else self.ASSET_TIMEOUT)
+                large = urllib.parse.urlparse(url).path.lower().endswith(
+                    (".mp4", ".webm", ".glb", ".gltf", ".bin", ".ktx2", ".hdr", ".exr", ".mp3", ".wav", ".ogg")
+                )
+                r = self._guess_get(url, timeout=180 if large else self.ASSET_TIMEOUT)
                 if r is not None:
                     ctype = r.headers.get("content-type", "")
-                    if r.status_code == 200 and r.content and "text/html" not in ctype:
+                    if r.status_code == 200 and r.content and not ("text/html" in ctype and r.content.lstrip()[:64].lower().startswith((b"<!doctype", b"<html", b"<head", b"<body"))):
                         return url, ctype, r.content
                 return url, None, None
 
@@ -1158,14 +1310,14 @@ class Cloner:
 
     # Guessed URLs are only guesses: a bot-protected host holds them open until the timeout, and the hang
     # breaker below already gives up on such a host. A short timeout keeps 800 guesses cheap.
-    GUESS_TIMEOUT = 8           # seconds per guessed URL (the session default was 20)
-    ASSET_TIMEOUT = 12          # seconds per asset referenced by an already-saved page (was 30)
-    ASSET_WORKERS = 24          # parallel direct downloads for missing assets (was 6)
+    GUESS_TIMEOUT = 25          # seconds per guessed URL (large 3D/audio files need >8s)
+    ASSET_TIMEOUT = 45          # seconds per asset referenced by an already-saved page
+    ASSET_WORKERS = 8           # parallel direct downloads for missing assets (avoid bandwidth saturation timeouts)
     # Global time budget for a full clone (seconds)
-    MAX_RUN_SECONDS = 7 * 60
+    MAX_RUN_SECONDS = int(os.environ.get("CLONER_MAX_RUN_SECONDS") or 12 * 60)
     # deep_scan: time budget, and consecutive timeouts after which a host stops being asked for guessed URLs
     DEEP_SCAN_SECONDS = 4 * 60
-    DEEP_SCAN_MAX_HANGS = 8
+    DEEP_SCAN_MAX_HANGS = 16
 
     def run(self):
         import threading as _th
@@ -1236,6 +1388,9 @@ class Cloner:
 
             _phase[0] = 6
             self.complete()
+            self.rewrite()  # rewrite any HTML/CSS/SVG fetched during complete()
+            if self.fresh and (self.MAX_RUN_SECONDS - (time.time() - start)) > 35 and not trivial:
+                self.heal(rounds=1)
             (self.dest / "_map.json").write_text(json.dumps(self.map, ensure_ascii=False), encoding="utf-8")
             if self.rea_mode:
                 outer_cb(960, 1000, "Rétro-ingénierie R.E.A. (Source Maps, APIs, OpenAPI)...")

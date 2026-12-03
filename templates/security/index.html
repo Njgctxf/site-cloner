@@ -940,7 +940,7 @@
             <div class="modules-section">
                 <div class="modules-section-title">
                     <span>Modules d'analyse</span>
-                    <span class="ui-badge" id="modulesQuotaSummary">3 inclus (Gratuit) &bull; Avanc&eacute;s (Pro) &bull; Sentinel (Entreprise)</span>
+                    <span class="ui-badge" id="modulesQuotaSummary">3 inclus (Gratuit) &bull; Avanc&eacute;s (Pro) &bull; Sentinel (Business)</span>
                 </div>
 
                 <div class="modules-grid">
@@ -1034,7 +1034,7 @@
                         <div class="module-info">
                             <div class="module-title">
                                 <span>Suite Sentinel Compl&egrave;te</span>
-                                <span class="module-badge-pro">Entreprise</span>
+                                <span class="module-badge-pro">Business</span>
                             </div>
                             <div class="module-desc">Console Sentinel IA, WAF 24/7, PentAGI, Scanners et CI/CD.</div>
                         </div>
@@ -1047,8 +1047,8 @@
             <!-- SECTION 3 OFFRES -->
             <section id="offersSection" class="offers-section">
                 <div class="modules-section-title">
-                    <span>Nos 3 Offres &amp; Comparatif D&eacute;taill&eacute;</span>
-                    <span class="ui-badge" id="offersStripeHint">Gratuit &bull; Pro &bull; Entreprise</span>
+                    <span>Nos Offres &amp; Comparatif D&eacute;taill&eacute;</span>
+                    <span class="ui-badge" id="offersStripeHint">Gratuit &bull; Pro 29&nbsp;&euro; &bull; Business 99&nbsp;&euro; &bull; Entreprise</span>
                 </div>
                 <div id="offersCardsInline" class="offers-grid"></div>
                 <div id="offersCompareInline" class="offers-compare-wrap"></div>
@@ -1176,8 +1176,8 @@
             </div>
 
             <div id="shieldEnterpriseBanner" class="scan-limit-notice" style="display: none; margin-bottom: 16px;">
-                <span><i class="fa-solid fa-lock"></i> Le pilotage du Bouclier WAF temps r&eacute;el 24/7 fait partie de l'offre <strong>Entreprise (Tout Sentinel)</strong>.</span>
-                <button type="button" class="btn-upgrade-pro" onclick="openProModal('Bouclier WAF 24/7', 'enterprise')">Passer &agrave; Entreprise</button>
+                <span><i class="fa-solid fa-lock"></i> Le pilotage du Bouclier WAF temps r&eacute;el 24/7 fait partie de l'offre <strong>Business (Tout Sentinel)</strong>.</span>
+                <button type="button" class="btn-upgrade-pro" onclick="openProModal('Bouclier WAF 24/7', 'enterprise')">Passer &agrave; Business</button>
             </div>
 
             <div class="shield-view-card">
@@ -1334,7 +1334,7 @@ def ulton_waf_shield():
                 </div>
                 <h3 style="font-size: 1.35rem; font-weight: 700; margin-bottom: 4px;">Choisissez votre offre Ulton IA</h3>
                 <p style="color: var(--text-secondary); font-size: 0.9rem;" id="proModalFeatureContext">
-                    Passez de l'audit d&eacute;couverte (1 site/mois) aux audits avanc&eacute;s Pro ou &agrave; toute la suite Sentinel Entreprise.
+                    Passez de la d&eacute;couverte (1 clone + 1 audit/mois) &agrave; l'offre Pro (29&nbsp;&euro;) ou Business (99&nbsp;&euro;) pour tout d&eacute;bloquer, ou parlons de votre besoin Entreprise.
                 </p>
             </div>
 
@@ -1412,7 +1412,7 @@ def ulton_waf_shield():
             if (sentBtn) {
                 sentBtn.innerHTML = status.sentinel_full_access
                     ? 'Console Sentinel'
-                    : 'Console Sentinel <span class="ui-badge accent" style="margin-left:4px;font-size:0.65rem">Entreprise</span>';
+                    : 'Console Sentinel <span class="ui-badge accent" style="margin-left:4px;font-size:0.65rem">Business</span>';
             }
 
             document.querySelectorAll('.module-checkbox-card[data-min-plan]').forEach(card => {
@@ -1440,20 +1440,27 @@ def ulton_waf_shield():
             renderComparisonTable('offersCompareModal');
         }
 
+        // Legacy capability ids (free / pro / enterprise) are mapped to the public platform offers.
+        function highlightToOfferId(key) {
+            return { free: 'free', pro: 'suite_pro', enterprise: 'suite_business', agency: 'suite_business' }[key] || '';
+        }
+
         function renderOfferCards(containerId, highlightPlan) {
             const box = document.getElementById(containerId);
-            if (!box || !userPlanStatus || !Array.isArray(userPlanStatus.plans)) return;
-            const curPlan = userPlanStatus.plan_id || 'free';
+            if (!box || !userPlanStatus || !Array.isArray(userPlanStatus.offers)) return;
+            const curOffer = userPlanStatus.offer_id || 'free';
+            const highlight = highlightToOfferId(highlightPlan) || 'suite_pro';
 
-            box.innerHTML = userPlanStatus.plans.map(p => {
-                const isCur = p.id === curPlan;
-                const isFeat = (highlightPlan ? p.id === highlightPlan : p.id === 'pro');
+            box.innerHTML = userPlanStatus.offers.map(p => {
+                const isCur = p.id === curOffer;
+                const isFeat = p.id === highlight;
                 const cls = ['offer-card', isFeat ? 'featured' : '', isCur ? 'current' : ''].filter(Boolean).join(' ');
                 const btnText = isCur
                     ? 'Offre actuelle'
-                    : (p.id === 'free' ? 'Revenir au Gratuit' : `Choisir ${p.name} (${p.price_label})`);
+                    : (p.contact_only ? 'Nous contacter' : (p.cta_label || `Choisir ${p.name}`));
                 const feats = (p.features || []).map(f => `<li><i class="fa-solid fa-check"></i><span>${escHtml(f)}</span></li>`).join('');
                 const excluded = (p.excluded_features || []).map(f => `<li><i class="fa-solid fa-xmark"></i><span>${escHtml(f)}</span></li>`).join('');
+                const scope = p.id === 'free' ? 'security' : 'bundle';
                 return `
                     <div class="${cls}">
                         <div class="offer-top">
@@ -1466,7 +1473,7 @@ def ulton_waf_shield():
                         </div>
                         <ul class="offer-features">${feats}</ul>
                         ${excluded ? `<ul class="offer-excluded">${excluded}</ul>` : ''}
-                        <button type="button" class="offer-cta ${p.id !== 'free' && !isCur ? 'primary' : ''}" ${isCur ? 'disabled' : ''} onclick="selectOfferPlan('${p.id}')">
+                        <button type="button" class="offer-cta ${p.id !== 'free' && !isCur ? 'primary' : ''}" ${isCur ? 'disabled' : ''} onclick="selectOfferPlan('${p.id}', '${scope}')">
                             ${escHtml(btnText)}
                         </button>
                     </div>
@@ -1477,64 +1484,33 @@ def ulton_waf_shield():
         function renderComparisonTable(containerId) {
             const box = document.getElementById(containerId);
             if (!box || !userPlanStatus || !Array.isArray(userPlanStatus.comparison_rows)) return;
+            const offers = Array.isArray(userPlanStatus.offers) ? userPlanStatus.offers : [];
+            const cols = ['free', 'pro', 'business', 'enterprise'];
             const fmtCell = (val) => {
                 if (val === true) return '<span class="cmp-yes" title="Inclus"><i class="fa-solid fa-circle-check"></i></span>';
-                if (val === false) return '<span class="cmp-no" title="Bloqué dans cette offre"><i class="fa-solid fa-circle-xmark"></i></span>';
+                if (val === false) return '<span class="cmp-no" title="Non inclus dans cette offre"><i class="fa-solid fa-circle-xmark"></i></span>';
                 return `<strong>${escHtml(val)}</strong>`;
             };
             const rowsHtml = userPlanStatus.comparison_rows.map(r => `
                 <tr>
                     <td>${escHtml(r.label)}</td>
-                    <td>${fmtCell(r.free)}</td>
-                    <td>${fmtCell(r.pro)}</td>
-                    <td>${fmtCell(r.enterprise)}</td>
+                    ${cols.map((c, i) => `<td class="${offers[i] && offers[i].id === 'suite_pro' ? 'col-pro' : ''}">${fmtCell(r[c])}</td>`).join('')}
                 </tr>
             `).join('');
-            const bundles = Array.isArray(userPlanStatus.suite_bundles) ? userPlanStatus.suite_bundles : [];
-            const activeBundle = userPlanStatus.bundle_id || '';
-            const suitesHtml = bundles.length ? `
-                <div style="margin-top:1.25rem">
-                    <div class="modules-section-title" style="margin-bottom:.65rem">
-                        <span>💎 Packs Suite Complète (Cloneur + Sécurité Ultron)</span>
-                        <span class="ui-badge">Jusqu'à 29 €/mois économisés</span>
-                    </div>
-                    <div class="offers-grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">
-                        ${bundles.map(b => {
-                            const isCur = activeBundle === b.id;
-                            const feats = (b.features || []).map(f => `<li><i class="fa-solid fa-check"></i><span>${escHtml(f)}</span></li>`).join('');
-                            return `
-                                <div class="offer-card ${b.id === 'suite_pro' ? 'featured' : ''} ${isCur ? 'current' : ''}">
-                                    <div class="offer-top">
-                                        <span class="offer-name">${escHtml(b.name)}</span>
-                                        <span class="offer-badge">${isCur ? 'Actif' : escHtml(b.badge)}</span>
-                                    </div>
-                                    <div>
-                                        <div class="offer-price">${escHtml(b.price_label)}</div>
-                                        <div class="offer-sub">${escHtml(b.subtitle)}</div>
-                                    </div>
-                                    <ul class="offer-features">${feats}</ul>
-                                    <button type="button" class="offer-cta ${isCur ? '' : 'primary'}" ${isCur ? 'disabled' : ''} onclick="selectOfferPlan('${b.id}', 'bundle')">
-                                        ${isCur ? 'Pack actuel' : escHtml(`Choisir ${b.name}`)}
-                                    </button>
-                                </div>
-                            `;
-                        }).join('')}
-                    </div>
-                </div>
-            ` : '';
+            const headHtml = offers.map(o => {
+                const price = o.contact_only ? 'Sur devis' : o.price_label;
+                return `<th class="${o.id === 'suite_pro' ? 'col-pro' : ''}">${escHtml(o.name)}<br><span style="font-weight:500;font-size:0.78em;opacity:.8">${escHtml(price)}</span></th>`;
+            }).join('');
             box.innerHTML = `
                 <table class="offers-compare-table">
                     <thead>
                         <tr>
                             <th>Fonctionnalité</th>
-                            <th>Gratuit (0 €)</th>
-                            <th>Pro (29 €/mois)</th>
-                            <th>Entreprise (149 €/mois)</th>
+                            ${headHtml}
                         </tr>
                     </thead>
                     <tbody>${rowsHtml}</tbody>
                 </table>
-                ${suitesHtml}
             `;
         }
 
@@ -1573,6 +1549,18 @@ def ulton_waf_shield():
                 const data = await res.json();
                 if (data.checkout_url) {
                     window.location.href = data.checkout_url;
+                    return;
+                }
+                if (data.mode === 'contact') {
+                    const mail = data.contact_email || (userPlanStatus && userPlanStatus.contact_email) || '';
+                    if (statusEl) {
+                        statusEl.style.display = 'block';
+                        statusEl.style.color = 'var(--text)';
+                        statusEl.textContent = data.message || "Offre Entreprise sur devis : contactez-nous.";
+                    }
+                    if (mail) {
+                        window.location.href = 'mailto:' + mail + '?subject=' + encodeURIComponent('Offre Entreprise — demande de devis');
+                    }
                     return;
                 }
                 if (data.success && data.plan_status) {
@@ -1716,7 +1704,7 @@ def ulton_waf_shield():
                     if (notice) {
                         notice.style.display = 'flex';
                         notice.innerHTML = `<span><i class="fa-solid fa-lock"></i> ${escHtml(data.error || 'Quota atteint.')}</span>
-                            <button type="button" class="btn-upgrade-pro" onclick="openProModal('', '${escHtml(data.required_plan || 'pro')}')">Voir les 3 offres</button>`;
+                            <button type="button" class="btn-upgrade-pro" onclick="openProModal('', '${escHtml(data.required_plan || 'pro')}')">Voir les offres</button>`;
                     }
                     openProModal('', data.required_plan || 'pro');
                     return;
@@ -1935,7 +1923,7 @@ def ulton_waf_shield():
                 if (l) l.remove();
 
                 if (res.status === 403 && data.error_code === 'PLAN_UPGRADE_REQUIRED') {
-                    appendCopilotMessage('assistant', data.error || "Le Copilote IA Ulton nécessite l'offre Pro ou Entreprise.");
+                    appendCopilotMessage('assistant', data.error || "Le Copilote IA Ulton nécessite l'offre Pro ou Business.");
                     openProModal('Copilote IA Ulton', data.required_plan || 'pro');
                     return;
                 }
@@ -1976,10 +1964,10 @@ def ulton_waf_shield():
             if (statusEl) statusEl.style.display = 'none';
             if (ctxEl) {
                 if (featureContext) {
-                    const targetName = highlightPlan === 'enterprise' ? 'Entreprise (Tout Sentinel)' : 'Pro';
+                    const targetName = (highlightPlan === 'enterprise' || highlightPlan === 'suite_business') ? 'Business (Tout Sentinel)' : 'Pro';
                     ctxEl.textContent = `Le module "${featureContext}" est inclus dans l'offre ${targetName}.`;
                 } else {
-                    ctxEl.textContent = "Comparez l'offre Gratuite (1 site/mois), Pro (audits avancés) et Entreprise (tout Sentinel).";
+                    ctxEl.textContent = "Gratuit (1 clone + 1 audit/mois), Pro à 29 €, Business à 99 € ou Entreprise sur devis.";
                 }
             }
             if (userPlanStatus) {

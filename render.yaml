@@ -2,28 +2,25 @@ services:
   - type: web
     name: site-cloner
     runtime: docker
-    plan: starter
+    plan: free
     healthCheckPath: /__sc/home
-    disk:
-      name: sitecloner-data
-      mountPath: /var/data
-      sizeGB: 10
+    # Note : pour le grand lancement, passe à "plan: starter" et décommente le disque persistant :
+    # disk:
+    #   name: sitecloner-data
+    #   mountPath: /var/data
+    #   sizeGB: 10
     envVars:
       - key: PYTHONUNBUFFERED
         value: "1"
-      - key: DATA_DIR
-        value: /var/data
-      - key: CLONED_DIR
-        value: /var/data/cloned_sites
-      - key: SHOP_CURRENCY
+      - key: STORE_CURRENCY
         value: eur
       - key: PUBLIC_URL
         sync: false
       - key: SECRET_KEY
         generateValue: true
-      - key: ADMIN_USER
+      - key: STORE_ADMIN_USER
         value: admin
-      - key: ADMIN_PASSWORD
+      - key: STORE_ADMIN_PASSWORD
         sync: false
       - key: STRIPE_SECRET_KEY
         sync: false

@@ -1909,7 +1909,7 @@ async function activateEnterprisePlan() {
         const res = await fetch("/__sc/security/api/plans/checkout", {
             method: "POST",
             headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({plan_id: "enterprise"})
+            body: JSON.stringify({plan_id: "suite_business", scope: "bundle"})
         });
         const data = await res.json();
         if (data.checkout_url) {

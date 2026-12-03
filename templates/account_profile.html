@@ -133,9 +133,8 @@
     <div class="ui-links">
       <a href="/__sc/home">Accueil</a>
       <a href="/__sc/">Cloneur</a>
-      <a href="/shop/">Marketplace</a>
-      <a href="/__sc/security/">Sécurité IA</a>
-      <a href="/account/profile" class="on">Profil</a>
+      <a href="/shop/">Boutique</a>
+      <a href="/account/profile" class="on">Mon compte</a>
     </div>
   </nav>
 
@@ -583,7 +582,7 @@
         applyUserHeader(data.user);
         const p = data.plans || {};
 
-        document.getElementById('clonerPlanName').textContent = p.cloner_plan_name || 'Cloneur Gratuit';
+        document.getElementById('clonerPlanName').textContent = p.cloner_plan_name || 'Gratuit';
         document.getElementById('clonerPrice').textContent = p.cloner_price_label || '0 € / mois';
         const cUsed = Number(p.clones_used || 0);
         const cLim = p.clones_limit;
@@ -601,7 +600,8 @@
 
         if (p.bundle_id) {
           const b = document.getElementById('heroBundleBadge');
-          b.textContent = p.bundle_id === 'suite_enterprise' ? 'Suite Entreprise' : 'Suite Pro';
+          const bundleLabels = { suite_pro: 'Offre Pro', suite_business: 'Offre Business', suite_enterprise: 'Offre Entreprise' };
+          b.textContent = bundleLabels[p.bundle_id] || 'Offre';
           b.style.display = 'inline-flex';
         }
         renderActivityBody();

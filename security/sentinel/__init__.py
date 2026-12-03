@@ -96,6 +96,27 @@ from .attack_graph import (
     build_theoretical_attack_graph,
     VALID_RELATION_TYPES,
 )
+from .audit_evidence import (
+    init_audit_evidence_tables,
+    record_operation_evidence,
+    list_operation_evidences,
+    verify_audit_and_evidence_chains,
+)
+from .pentagi_adapter import (
+    init_pentagi_adapter_tables,
+    PentAGIAdapter,
+    pentagi_adapter,
+    normalize_pentagi_report,
+    TASK_CAPABILITY_MATRIX,
+)
+from .purple_team import (
+    init_purple_team_tables,
+    PURPLE_SCENARIO_LIBRARY,
+    list_purple_scenarios,
+    is_isolated_lab_target,
+    run_purple_exercise,
+    list_purple_exercises,
+)
 
 __all__ = [
     "AgentMessage",
@@ -181,4 +202,19 @@ __all__ = [
     "list_predefined_scenarios",
     "build_theoretical_attack_graph",
     "VALID_RELATION_TYPES",
+    "init_audit_evidence_tables",
+    "record_operation_evidence",
+    "list_operation_evidences",
+    "verify_audit_and_evidence_chains",
+    "init_pentagi_adapter_tables",
+    "PentAGIAdapter",
+    "pentagi_adapter",
+    "normalize_pentagi_report",
+    "TASK_CAPABILITY_MATRIX",
+    "init_purple_team_tables",
+    "PURPLE_SCENARIO_LIBRARY",
+    "list_purple_scenarios",
+    "is_isolated_lab_target",
+    "run_purple_exercise",
+    "list_purple_exercises",
 ]

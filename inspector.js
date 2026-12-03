@@ -93,33 +93,88 @@
   // ---------- page blocks (same split as the Studio's section detection) ----------
   function blocks() {
     const vw = innerWidth;
-    const vis = e => { const s = getComputedStyle(e); const r = e.getBoundingClientRect();
+    const rect = e => e.getBoundingClientRect();
+    const vis = e => { const s = getComputedStyle(e); const r = rect(e);
       return !e.hasAttribute("data-sc-ui") && s.display !== "none" && s.visibility !== "hidden" && r.height >= 40 && r.width > 0; };
-    let root = document.body;
-    for (let i = 0; i < 10; i++) {
-      const kids = [...root.children].filter(vis);
-      const h = root.getBoundingClientRect().height || 1;
-      const big = kids.filter(e => e.getBoundingClientRect().height >= h * 0.8);
-      if (kids.length === 1) { root = kids[0]; continue; }
-      if (big.length === 1 && kids.length <= 4 && !["HEADER", "NAV", "FOOTER"].includes(big[0].tagName)) { root = big[0]; continue; }
-      break;
-    }
     const solid = e => { const s = getComputedStyle(e);
       if (s.position === "fixed" && !["HEADER", "NAV"].includes(e.tagName)) return !!e.querySelector("canvas");
       return txt(e).length > 0 || !!e.querySelector("img,svg,video,canvas,picture,iframe,model-viewer"); };
+    // display:contents wrappers have a 0x0 box but their children are the real layout: treat them
+    // as transparent, otherwise the descent stops on an empty spacer (Foldfolio /work).
+    const kidsOf = el => [...el.children].flatMap(k =>
+      getComputedStyle(k).display === "contents" ? kidsOf(k) : [k]);
+    const hasContent = e => !!e.querySelector && (txt(e).length > 0 ||
+      !!e.querySelector("img,svg,video,canvas,picture,iframe,h1,h2,h3,h4,h5,h6,p,li,a,button"));
+
+    // A tall wrapper is split into its own sections; anything shorter than 1.6 viewports is one block.
     const expand = (e, d) => {
-      const r = e.getBoundingClientRect();
+      const r = rect(e);
       if (d > 4 || ["HEADER", "NAV", "FOOTER"].includes(e.tagName) || r.height < innerHeight * 1.6) return [e];
-      const kids = [...e.children].filter(k => vis(k) && solid(k) && k.getBoundingClientRect().height >= 60);
+      const kids = kidsOf(e).filter(k => vis(k) && solid(k) && rect(k).height >= 60);
       if (kids.length === 1) { const inner = expand(kids[0], d + 1); return inner.length > 1 ? inner : [e]; }
       return kids.length >= 2 ? kids.flatMap(k => expand(k, d + 1)) : [e];
     };
-    const list = [...root.children].filter(e => vis(e) && solid(e)).flatMap(e => expand(e, 0))
-      .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+
+    // Walk down to the container that holds the page's sections. Frameworks (Framer, Next, Astro)
+    // nest dozens of single-child wrappers: descending until a leaf is exactly what produced
+    // "Aucun bloc détecté". So a child only counts as content when it really fills its parent, a
+    // container with two or more large children is the answer, and a dead end falls back.
+    const bigEnough = e => {
+      if (!vis(e) || !solid(e)) return false;
+      const r = rect(e);
+      return r.height >= 80 && r.width >= Math.min(400, vw * 0.35);
+    };
+    const pickContainer = () => {
+      let node = document.body, depth = 0;
+      while (depth++ < 8) {
+        const visKids = kidsOf(node).filter(vis);
+        if (!visKids.length) break;
+        const bigKids = visKids.filter(bigEnough);
+        if (bigKids.length >= 2) return bigKids;
+        if (visKids.length === 1) {
+          // never descend into an empty spacer: a single visible child must actually hold content
+          if (!bigEnough(visKids[0]) && !hasContent(visKids[0])) break;
+          node = visKids[0]; continue;
+        }
+        if (bigKids.length === 1) {
+          // one big child among several: descend only when it really is the parent's content,
+          // otherwise these children are the page's sections
+          const rp = rect(node), rb = rect(bigKids[0]);
+          if (rb.height >= rp.height * 0.9 && rb.width >= rp.width * 0.9 && hasContent(bigKids[0])) { node = bigKids[0]; continue; }
+          return visKids;
+        }
+        const tallest = visKids.slice().sort((a, b) => rect(b).height - rect(a).height)[0];
+        const rp = rect(node), rt = rect(tallest);
+        if (rt.height >= rp.height * 0.9 && rt.width >= rp.width * 0.6 && hasContent(tallest)) { node = tallest; continue; }
+        return visKids;
+      }
+      const fallback = kidsOf(node).filter(vis);
+      if (fallback.length) return fallback;
+      return node !== document.body && vis(node) ? [node] : [];
+    };
+    let picked = pickContainer();
+    // Last resort: if the descent produced nothing with actual content, group the page's real content
+    // by its nearest visible ancestor. Better a rough tree than an empty panel.
+    if (!picked.length || !picked.some(hasContent)) {
+      const seeds = [...document.querySelectorAll("h1,h2,h3,h4,h5,h6,p,img,video,picture,canvas")]
+        .filter(s => { const r = rect(s); return r.width > 0 && r.height > 0; });
+      const groups = new Map();
+      for (const seed of seeds) {
+        let n = seed;
+        while (n.parentElement && n.parentElement !== document.body && !vis(n)) n = n.parentElement;
+        if (n === document.body) continue;
+        groups.set(n, (groups.get(n) || 0) + 1);
+        if (groups.size >= 12) break;
+      }
+      if (groups.size) picked = [...groups.keys()];
+    }
+
+    const list = picked.flatMap(e => expand(e, 0))
+      .sort((a, b) => rect(a).top - rect(b).top);
     const out = [];
     for (const e of list) {
-      const r = e.getBoundingClientRect();
-      if (r.height < 60 || r.width < vw * 0.4) continue;
+      const r = rect(e);
+      if (r.height < 60 || r.width < Math.min(300, vw * 0.25)) continue;
       const tag = e.tagName.toLowerCase();
       const kind = tag === "header" || tag === "nav" ? "En-tête" : tag === "footer" ? "Pied de page" :
         !out.some(o => o.kind === "Hero" || o.kind === "Section") && r.top + scrollY < innerHeight ? "Hero" : "Section";
@@ -183,6 +238,7 @@
       return {id: reg(b.e), sel: selOf(b.e), kind: b.kind, label: short(label, 60),
               items: b.e.tagName === "CANVAS" ? [{id: reg(b.e), sel: selOf(b.e), type: "3d", label: "Scène 3D plein écran"}] : items(b.e)};
     });
+    lastBlockCount = list.length;
     post({type: "tree", page: SC.norm(location.pathname), title: document.title, blocks: list, models: models()});
   }
 
@@ -248,10 +304,17 @@
 
   // build when the page has settled, and again after client-side navigation
   // heavy assets (3D models) often arrive after the first pass: look again a little later
-  let lastModels = "";
+  let lastModels = "", lastBlockCount = -1;
   const ready = () => {
     setTimeout(tree, 1200);
-    [5000, 12000].forEach(ms => setTimeout(() => { const m = JSON.stringify(models()); if (m !== lastModels) { lastModels = m; tree(); } }, ms));
+    // Late-rendered pages (client-side frameworks) had no blocks at 1.2 s and were never retried
+    // unless a 3D model appeared. Retry while the page still yields nothing.
+    [3000, 6000, 12000, 20000].forEach(ms => setTimeout(() => {
+      const m = JSON.stringify(models());
+      const changed = m !== lastModels;
+      lastModels = m;
+      if (changed || !lastBlockCount) tree();
+    }, ms));
   };
   if (document.readyState === "complete") ready(); else addEventListener("load", ready);
   for (const fn of ["pushState", "replaceState"]) {

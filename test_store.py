@@ -183,6 +183,118 @@ class StoreTests(unittest.TestCase):
             403,
         )
 
+    def test_product_toggle_settings_and_maintenance(self):
+        self._create(title="Toggle Pack", slug="toggle-pack")
+        prod = self._product("toggle-pack")
+        self.assertEqual(prod["published"], 1)
+
+        res = self.client.post(f"/shop/admin/products/{prod['id']}/toggle")
+        self.assertEqual(res.status_code, 302)
+        self.assertEqual(self._product("toggle-pack")["published"], 0)
+
+        res = self.client.post("/shop/admin/settings", data={
+            "brand_name": "Ma Boutique Pro",
+            "hero_badge": "Nouveau",
+            "hero_title": "Sites 3D prêts",
+            "hero_subtitle": "Livraison éclair",
+            "announcement": "Promo lancement -20%",
+            "theme": "emerald",
+            "support_email": "support@demo.com",
+            "footer_text": "Footer pro",
+            "maintenance": "1",
+        })
+        self.assertEqual(res.status_code, 302)
+
+        # Admin local still sees storefront + settings applied
+        admin_page = self.client.get("/shop/")
+        self.assertEqual(admin_page.status_code, 200)
+        self.assertIn(b"Ma Boutique Pro", admin_page.data)
+        self.assertIn(b"Promo lancement -20%", admin_page.data)
+        self.assertIn(b"theme-emerald", admin_page.data)
+
+        # Non-admin visitor gets maintenance 503
+        os.environ["STORE_ADMIN_PASSWORD"] = "s3cret"
+        visitor_page = self.client.get("/shop/")
+        self.assertEqual(visitor_page.status_code, 503)
+        self.assertIn(b"Maintenance en cours", visitor_page.data)
+
+    def test_crm_clients_manual_order_refresh_and_csv(self):
+        self._create(title="Pack VIP", slug="pack-vip", price="49", file_bytes=b"vip-zip")
+        prod = self._product("pack-vip")
+
+        # Create manual paid order -> auto-creates client in CRM
+        res = self.client.post("/shop/admin/orders/create", data={
+            "product_id": str(prod["id"]),
+            "email": "vip@example.com",
+            "mark_paid": "1",
+        })
+        self.assertEqual(res.status_code, 302)
+
+        # Add / update client details
+        res = self.client.post("/shop/admin/clients", data={
+            "email": "vip@example.com",
+            "name": "Alice Martin",
+            "company": "Studio Nova",
+            "phone": "+33600000000",
+            "status": "vip",
+            "notes": "Client prioritaire",
+        })
+        self.assertEqual(res.status_code, 302)
+
+        # Refresh order link resets download count
+        with self.app.app_context():
+            orders = store._admin_orders()
+            oid = orders[0]["id"]
+            token = orders[0]["token"]
+        self.assertEqual(self.client.get(f"/shop/download/{token}").status_code, 200)
+        ref = self.client.post(f"/shop/admin/orders/{oid}/refresh")
+        self.assertEqual(ref.status_code, 302)
+        with self.app.app_context():
+            refreshed = store._admin_orders()[0]
+            self.assertEqual(refreshed["downloads"], 0)
+
+        # CSV exports
+        csv_orders = self.client.get("/shop/admin/export/orders.csv")
+        self.assertEqual(csv_orders.status_code, 200)
+        self.assertIn(b"vip@example.com", csv_orders.data)
+        csv_clients = self.client.get("/shop/admin/export/clients.csv")
+        self.assertEqual(csv_clients.status_code, 200)
+        self.assertIn(b"Alice Martin", csv_clients.data)
+
+    def test_from_clone_one_click_publish(self):
+        cloned_root = self.tmp / "cloned"
+        site_dir = cloned_root / "demo_site_1"
+        site_dir.mkdir(parents=True)
+        (site_dir / "index.html").write_text("<h1>Hello</h1>", encoding="utf-8")
+        (site_dir / "cover.jpg").write_bytes(b"\xff\xd8\xff\xe0fakejpg")
+
+        app2 = Flask(__name__, template_folder="templates", static_folder="static", static_url_path="/__sc/static")
+        app2.config["TESTING"] = True
+        store.init_store(
+            app2,
+            data_dir=self.tmp / "store2",
+            get_sites=lambda: {"demo_site_1": {"domain": "demo.example.com", "pages": 3, "files": 12}},
+            get_jobs=lambda: [],
+            get_active_servers=lambda: {},
+            cloned_dir=cloned_root,
+        )
+        c2 = app2.test_client()
+        res = c2.post("/shop/admin/from-clone/demo_site_1", data={
+            "title": "Demo Site 3D",
+            "price": "39",
+            "category": "Site 3D",
+            "published": "1",
+        })
+        self.assertEqual(res.status_code, 302)
+        with app2.app_context():
+            prod = store.get_product("demo-site-3d", include_hidden=True)
+        self.assertIsNotNone(prod)
+        self.assertEqual(prod["price_cents"], 3900)
+        self.assertEqual(prod["source_site_id"], "demo_site_1")
+        self.assertEqual(prod["cover"], "cover.jpg")
+        self.assertTrue(prod["file"].endswith(".zip"))
+        self.assertEqual(prod["demo_url"], "/preview/demo_site_1/")
+
 
 if __name__ == "__main__":
     unittest.main()

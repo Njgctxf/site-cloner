@@ -2,91 +2,233 @@
 {% block title %}{{ product.title }}{% endblock %}
 {% block head %}
 <style>
-  .product { display: grid; grid-template-columns: 1.15fr .85fr; gap: clamp(20px, 4vw, 44px); align-items: start; }
-  @media (max-width: 860px) { .product { grid-template-columns: 1fr; } }
-  .product .visual { border-radius: var(--r); overflow: hidden; border: 1px solid var(--line); background: linear-gradient(135deg, #0b1433, #17123a); aspect-ratio: 16/10; position: relative; }
-  .product .visual img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .product .visual .ph { position: absolute; inset: 0; display: grid; place-items: center; color: var(--accent); opacity: .5; }
-  .product h1 { margin: 10px 0 8px; font-size: clamp(1.7rem, 3.4vw, 2.5rem); letter-spacing: -.03em; line-height: 1.1; }
-  .product .tagline { color: var(--muted); font-size: 1rem; line-height: 1.55; margin: 0 0 18px; }
-  .buy-card { padding: 22px; display: flex; flex-direction: column; gap: 14px; }
-  .buy-card .price { font-size: 2rem; }
-  .buy-card .free { background: linear-gradient(90deg, var(--ok), var(--cyan)); -webkit-background-clip: text; background-clip: text; color: transparent; }
-  .desc { margin-top: clamp(24px, 4vw, 44px); color: #dbe3f4; font-size: .95rem; line-height: 1.7; white-space: pre-line; }
-  .desc h2 { color: var(--text); font-size: 1.05rem; letter-spacing: -.01em; margin: 0 0 10px; }
-  .back { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: .86rem; text-decoration: none; margin-bottom: 18px; }
-  .back:hover { color: var(--text); }
+  .product-layout {
+    display: grid;
+    grid-template-columns: 1.22fr .78fr;
+    gap: clamp(22px, 4vw, 44px);
+    align-items: start;
+  }
+  @media (max-width: 900px) { .product-layout { grid-template-columns: 1fr; } }
+
+  .product-visual {
+    border-radius: 20px;
+    overflow: hidden;
+    border: 1px solid rgba(255,255,255,.1);
+    background: linear-gradient(135deg, #0b1433, #17123a);
+    aspect-ratio: 16/10;
+    position: relative;
+    box-shadow: 0 28px 80px -36px rgba(0,0,0,.9);
+  }
+  .product-visual img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .product-visual .ph { position: absolute; inset: 0; display: grid; place-items: center; color: var(--accent); opacity: .5; }
+  .demo-float {
+    position: absolute;
+    right: 16px;
+    bottom: 16px;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 9px 16px;
+    border-radius: 999px;
+    text-decoration: none;
+    font-size: .84rem;
+    font-weight: 600;
+    color: #fff;
+    background: rgba(6,11,28,.82);
+    border: 1px solid rgba(255,255,255,.22);
+    backdrop-filter: blur(12px);
+    transition: transform .18s ease, background .18s ease;
+  }
+  .demo-float:hover { transform: translateY(-2px); background: rgba(15,24,54,.95); }
+
+  .buy-card {
+    position: sticky;
+    top: 84px;
+    padding: 26px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    border-radius: 20px;
+    background: linear-gradient(180deg, rgba(16,24,52,.88), rgba(8,13,30,.96));
+  }
+  .buy-card h1 {
+    margin: 10px 0 8px;
+    font-size: clamp(1.55rem, 2.8vw, 2.15rem);
+    letter-spacing: -.03em;
+    line-height: 1.12;
+  }
+  .buy-card .tagline { color: var(--muted); font-size: .95rem; line-height: 1.55; margin: 0; }
+  .buy-card .price { font-size: 2.15rem; font-weight: 800; letter-spacing: -.03em; }
+  .buy-card .free {
+    background: linear-gradient(90deg, var(--ok), var(--cyan));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .perks {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    padding-top: 14px;
+    border-top: 1px solid rgba(255,255,255,.07);
+    font-size: .8rem;
+    color: var(--muted);
+  }
+  .perks span { display: inline-flex; align-items: center; gap: 7px; }
+  .perks svg { color: var(--accent); flex-shrink: 0; }
+
+  .desc-card {
+    margin-top: 24px;
+    padding: 24px 26px;
+    border-radius: 18px;
+    border: 1px solid rgba(255,255,255,.08);
+    background: rgba(10,16,38,.65);
+  }
+  .desc-card h2 {
+    margin: 0 0 12px;
+    font-size: 1.05rem;
+    letter-spacing: -.01em;
+    color: #fff;
+  }
+  .desc-text {
+    color: #dbe3f4;
+    font-size: .95rem;
+    line-height: 1.72;
+    white-space: pre-line;
+  }
+  .back {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--muted);
+    font-size: .86rem;
+    text-decoration: none;
+    margin-bottom: 18px;
+  }
+  .back:hover { color: #fff; }
 </style>
 {% endblock %}
 {% block content %}
 <main class="store-wrap">
   <a class="back" href="{{ url_for('store.index') }}">
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5m6-6-6 6 6 6"/></svg>
-    Tous les produits
+    Retour à la boutique
   </a>
+
+  {% if not product.published %}
+  <div class="notice warn" style="margin-bottom:18px">
+    <strong>Brouillon :</strong> ce produit n'est pas encore visible par les visiteurs.
+  </div>
+  {% endif %}
 
   {% if error %}<div class="notice err" style="margin-bottom:18px">{{ error }}</div>{% endif %}
 
-  <div class="product">
-    <div class="visual">
-      {% if product.cover %}
-      <img src="{{ url_for('store.media', pid=product.id, filename=product.cover) }}" alt="{{ product.title }}">
-      {% else %}
-      <span class="ph">
-        <svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8.5v11a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 19.5v-11"/><path d="M3 8.5 12 3l9 5.5"/><path d="M3 8.5h18M12 3v18"/></svg>
-      </span>
+  <div class="product-layout">
+    <div>
+      <div class="product-visual">
+        {% if product.cover %}
+        <img src="{{ url_for('store.media', pid=product.id, filename=product.cover) }}" alt="{{ product.title }}">
+        {% else %}
+        <span class="ph">
+          <svg width="58" height="58" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8.5v11a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 19.5v-11"/><path d="M3 8.5 12 3l9 5.5"/><path d="M3 8.5h18M12 3v18"/></svg>
+        </span>
+        {% endif %}
+        {% if product.demo_url %}
+        <a class="demo-float" href="{{ product.demo_url }}" target="_blank" rel="noopener">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+          Tester la démo live ↗
+        </a>
+        {% endif %}
+      </div>
+
+      {% if product.description %}
+      <section class="desc-card">
+        <h2>Ce que tu obtiens</h2>
+        <div class="desc-text">{{ product.description }}</div>
+      </section>
       {% endif %}
     </div>
 
     <aside class="buy-card ui-card ui-border-glow">
       <div>
-        <span class="ui-badge{% if product.price_cents == 0 %} ok{% endif %}">{% if product.price_cents == 0 %}Gratuit{% else %}Téléchargement immédiat{% endif %}</span>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <span class="ui-badge accent">{{ product.category or 'Template' }}</span>
+          <span class="ui-badge{% if product.price_cents == 0 %} ok{% endif %}">
+            {% if store_settings.downloads_enabled != '1' %}
+        <div class="notice">
+          <strong>Aperçu uniquement :</strong> le téléchargement du code source est désactivé pour le moment. Tu peux tester le site directement en ligne.
+        </div>
+        {% if product.demo_url %}
+        <a class="ui-btn primary" href="{{ product.demo_url }}" target="_blank" rel="noopener" style="width:100%;justify-content:center;padding:12px">
+          Ouvrir l'aperçu en direct ↗
+        </a>
+        {% endif %}
+      {% elif product.price_cents == 0 %}Gratuit{% else %}Livraison immédiate{% endif %}
+          </span>
+        </div>
         <h1>{{ product.title }}</h1>
         {% if product.tagline %}<p class="tagline">{{ product.tagline }}</p>{% endif %}
       </div>
 
-      <div class="price{% if product.price_cents == 0 %} free{% endif %}">{{ money(product.price_cents, product.currency) }}</div>
+      <div class="price{% if product.price_cents == 0 %} free{% endif %}">
+        {{ money(product.price_cents, product.currency) }}
+      </div>
 
-      {% if product.price_cents == 0 %}
+      {% if store_settings.downloads_enabled != '1' %}
+        <div class="notice">
+          <strong>Aperçu uniquement :</strong> le téléchargement du code source est désactivé pour le moment. Tu peux tester le site directement en ligne.
+        </div>
+        {% if product.demo_url %}
+        <a class="ui-btn primary" href="{{ product.demo_url }}" target="_blank" rel="noopener" style="width:100%;justify-content:center;padding:12px">
+          Ouvrir l'aperçu en direct ↗
+        </a>
+        {% endif %}
+      {% elif product.price_cents == 0 %}
         <form method="post" action="{{ url_for('store.free_download', slug=product.slug) }}">
-          <button class="ui-btn primary" type="submit" style="width:100%">Télécharger gratuitement</button>
+          <button class="ui-btn primary" type="submit" style="width:100%;padding:12px">Télécharger gratuitement</button>
         </form>
       {% elif stripe_ready %}
-        <form method="post" action="{{ url_for('store.buy', slug=product.slug) }}" style="display:flex;flex-direction:column;gap:10px">
+        <form method="post" action="{{ url_for('store.buy', slug=product.slug) }}" style="display:flex;flex-direction:column;gap:12px">
           <div class="field">
             <label for="email">Ton email</label>
             <input class="ui-input" id="email" name="email" type="email" required
                    placeholder="toi@exemple.com" value="{{ email or '' }}">
-            <span class="hint">Pour recevoir le lien de téléchargement.</span>
+            <span class="hint">Pour recevoir instantanément ton lien de téléchargement.</span>
           </div>
-          <button class="ui-btn primary" type="submit" style="width:100%">Payer {{ money(product.price_cents, product.currency) }}</button>
+          <button class="ui-btn primary" type="submit" style="width:100%;padding:12px">
+            Payer {{ money(product.price_cents, product.currency) }}
+          </button>
           <span class="hint" style="text-align:center">Paiement sécurisé par Stripe · CB, Apple Pay, Google Pay</span>
         </form>
       {% else %}
-        <button class="ui-btn" type="button" disabled style="width:100%">Paiement bientôt disponible</button>
-        {% if admin %}
-        <div class="notice" style="font-size:.8rem">
-          Mode vendeur : ajoute <code>STRIPE_SECRET_KEY</code> (et <code>STRIPE_WEBHOOK_SECRET</code>) dans
-          <code>.env</code> ou l'environnement, puis redémarre l'app pour activer l'achat.
-        </div>
-        {% endif %}
+        <button class="ui-btn" type="button" disabled style="width:100%;padding:12px">Paiement bientôt disponible</button>
       {% endif %}
 
-      {% if product.demo_url %}
-      <a class="ui-btn ghost" href="{{ product.demo_url }}" target="_blank" rel="noopener">Voir la démo ↗</a>
-      {% endif %}
+      <div class="perks">
+        <span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+          Accès immédiat
+        </span>
+        <span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          {{ store_max_downloads }} téléchargements
+        </span>
+        <span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          Lien valable {{ store_link_ttl }} jours
+        </span>
+        <span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          Paiement chiffré SSL
+        </span>
+      </div>
 
-      {% if admin %}
-      <a class="ui-btn ghost" href="{{ url_for('store.admin_product_edit', pid=product.id) }}">Modifier ce produit</a>
+      {% if store_settings.downloads_enabled == '1' and product.demo_url %}
+      <a class="ui-btn ghost" href="{{ product.demo_url }}" target="_blank" rel="noopener" style="width:100%;justify-content:center">
+        Voir la démo en direct ↗
+      </a>
       {% endif %}
     </aside>
   </div>
-
-  {% if product.description %}
-  <section class="desc">
-    <h2>Ce que tu obtiens</h2>
-    {{ product.description }}
-  </section>
-  {% endif %}
 </main>
 {% endblock %}

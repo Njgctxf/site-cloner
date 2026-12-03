@@ -22,26 +22,133 @@ from pathlib import Path
 
 _cache = {}
 _lock = threading.Lock()
+_dead_misses = set()
+_heal_session = None
+
+
+def _get_heal_session():
+    global _heal_session
+    if _heal_session is None:
+        from curl_cffi import requests as _creq
+        _heal_session = _creq.Session(impersonate="chrome124")
+    return _heal_session
+
+
+def _safe_seg(seg: str) -> str:
+    seg = re.sub(r'[<>:"|?*\\\x00-\x1f]', "_", seg).rstrip(" .")
+    if len(seg) > 90:
+        base, ext = os.path.splitext(seg)
+        seg = base[:60] + "_" + hashlib.md5(seg.encode()).hexdigest()[:8] + ext[:10]
+    return seg or "_"
+
+
+def _auto_heal_miss(root: Path, raw_path: str):
+    """On-demand self-healing: if a live preview asks for a lazy asset the crawl missed, fetch it once
+    from the original site (or its embedded asset CDN), persist it into the clone and _map.json, and serve it."""
+    if os.environ.get("SC_AUTO_HEAL") == "0":
+        return None
+    parsed = urllib.parse.urlsplit(raw_path)
+    unq_path = urllib.parse.unquote(parsed.path) or "/"
+    ext = os.path.splitext(unq_path)[1].lower()
+    if not ext or ext in (".html", ".htm", ".map") or unq_path.startswith("/__"):
+        return None
+    miss_key = (str(root), raw_path)
+    with _lock:
+        if miss_key in _dead_misses:
+            return None
+    try:
+        rep = (root / "_clone-report.txt").read_text(encoding="utf-8", errors="ignore")[:4000]
+    except OSError:
+        return None
+    m_src = re.search(r"Source\s*:\s*(\S+)", rep)
+    if not m_src:
+        return None
+    sp = urllib.parse.urlsplit(m_src.group(1))
+    if sp.scheme not in ("http", "https") or sp.hostname in (None, "127.0.0.1", "localhost"):
+        return None
+    origin_root = f"{sp.scheme}://{sp.netloc}"
+    q_sfx = f"?{parsed.query}" if parsed.query else ""
+
+    cands = []
+    m_ext = re.match(r"^/_ext/([^/]+)(/.*)?$", parsed.path)
+    if m_ext:
+        cands.append(f"https://{urllib.parse.unquote(m_ext.group(1))}{m_ext.group(2) or '/'}{q_sfx}")
+    else:
+        cands.append(f"{origin_root}{parsed.path}{q_sfx}")
+        m_hosts = re.search(r"Hôtes tiers embarqués\s*:\s*\[([^\]]*)\]", rep)
+        if m_hosts:
+            skip_h = ("google", "gstatic", "vimeo", "stripe", "cloudflare", "contentsquare", "apollo", "liadm", "vercel", "unpkg")
+            for h in re.findall(r"'([^']+)'", m_hosts.group(1)):
+                if not any(s in h for s in skip_h) and len(cands) < 3:
+                    cands.append(f"https://{h}{parsed.path}{q_sfx}")
+
+    sess = _get_heal_session()
+    for target_url in cands:
+        try:
+            r = sess.get(target_url, timeout=25, headers={"Referer": f"{origin_root}/"})
+        except Exception:
+            continue
+        if r.status_code != 200 or not r.content:
+            continue
+        ct = (r.headers.get("content-type") or "").split(";")[0].strip().lower()
+        if "html" in ct and r.content.lstrip()[:64].lower().startswith((b"<!doctype", b"<html", b"<head", b"<body")):
+            continue
+        if not ct or ct in ("text/html", "text/plain"):
+            ct = mimetypes.guess_type(unq_path)[0] or "application/octet-stream"
+        segs = [_safe_seg(s) for s in unq_path.split("/") if s not in ("", ".", "..")]
+        if not segs:
+            continue
+        if parsed.query:
+            b_name, b_ext = os.path.splitext(segs[-1])
+            segs[-1] = f"{b_name}__{hashlib.md5(parsed.query.encode()).hexdigest()[:8]}{b_ext}"
+        rel = "/".join(segs)
+        dest_file = root / rel
+        map_key = unq_path + (("?" + urllib.parse.unquote(parsed.query)) if parsed.query else "")
+        try:
+            with _lock:
+                dest_file.parent.mkdir(parents=True, exist_ok=True)
+                dest_file.write_bytes(r.content)
+                mp = root / "_map.json"
+                mdata = json.loads(mp.read_text(encoding="utf-8")) if mp.exists() else {}
+                mdata[map_key] = {"f": rel, "t": ct}
+                tmp = mp.with_suffix(".tmp")
+                tmp.write_text(json.dumps(mdata, ensure_ascii=False), encoding="utf-8")
+                os.replace(tmp, mp)
+                _cache.pop(str(root), None)
+            return ("file", dest_file, ct)
+        except OSError:
+            continue
+
+    with _lock:
+        _dead_misses.add(miss_key)
+    return None
 
 
 def _load(root: Path):
     mp = root / "_map.json"
     if not mp.exists():
-        return {}, {}
+        return {}, {}, {}, {}
     mtime = mp.stat().st_mtime
     with _lock:
         hit = _cache.get(str(root))
         if hit and hit[0] == mtime:
-            return hit[1], hit[2]
+            return hit[1], hit[2], hit[3], hit[4]
         try:
             data = json.loads(mp.read_text(encoding="utf-8"))
         except Exception:
             data = {}
         by_path = {}
+        ext_by_key = {}
+        ext_by_path = {}
         for k, v in data.items():
             by_path.setdefault(k.split("?", 1)[0], v)
-        _cache[str(root)] = (mtime, data, by_path)
-        return data, by_path
+            if k.startswith("/_ext/"):
+                _, _, rest = k[6:].partition("/")
+                sub = "/" + rest
+                ext_by_key.setdefault(sub, v)
+                ext_by_path.setdefault(sub.split("?", 1)[0], v)
+        _cache[str(root)] = (mtime, data, by_path, ext_by_key, ext_by_path)
+        return data, by_path, ext_by_key, ext_by_path
 
 
 def _safe(root: Path, rel: str):
@@ -51,6 +158,29 @@ def _safe(root: Path, rel: str):
     except ValueError:
         return None
     return p if p.is_file() else None
+
+
+def _localized_redirect(root: Path, data: dict, path: str, query: str, current_file: Path = None):
+    """If an HTML route is missing or is a saved 404 page, redirect to /<locale><path> if that exists."""
+    if current_file is not None:
+        try:
+            head = current_file.read_bytes()[:16384].lower()
+            if b"<title>404" not in head and b"404 -" not in head and b"404 \xe2\x80\x94" not in head:
+                return None
+        except OSError:
+            return None
+    clean = path.rstrip("/") or "/"
+    if clean == "/":
+        return None
+    for k, e in data.items():
+        if "f" not in e or "html" not in e.get("t", ""):
+            continue
+        kc = k.split("?", 1)[0].rstrip("/")
+        if kc.endswith(clean) and len(kc) > len(clean) + 1:
+            prefix = kc[:-len(clean)]
+            if prefix.startswith("/") and "/" not in prefix[1:] and 2 <= len(prefix[1:]) <= 5:
+                return kc + (("?" + query) if query else "")
+    return None
 
 
 def _start_page(root: Path):
@@ -63,13 +193,13 @@ def _start_page(root: Path):
     return urllib.parse.urlsplit(m.group(1)).path or "/" if m else None
 
 
-def resolve(root, raw_path: str):
+def resolve(root, raw_path: str, auto_heal: bool = True):
     """Returns ("redirect", location) | ("file", Path, content_type) | None."""
     root = Path(root)
     parsed = urllib.parse.urlsplit(raw_path)
     path = urllib.parse.unquote(parsed.path) or "/"
     query = urllib.parse.unquote(parsed.query)
-    data, by_path = _load(root)
+    data, by_path, ext_by_key, ext_by_path = _load(root)
 
     keys = []
     if query:
@@ -87,12 +217,22 @@ def resolve(root, raw_path: str):
             return ("redirect", e["r"])
         f = _safe(root, e["f"])
         if f:
-            return ("file", f, e.get("t") or mimetypes.guess_type(str(f))[0] or "application/octet-stream")
+            ct = e.get("t") or mimetypes.guess_type(str(f))[0] or "application/octet-stream"
+            if "html" in ct and path != "/":
+                loc_redir = _localized_redirect(root, data, path, query, f)
+                if loc_redir:
+                    return ("redirect", loc_redir)
+            return ("file", f, ct)
     e = by_path.get(path)
     if e and "f" in e:
         f = _safe(root, e["f"])
         if f:
-            return ("file", f, e.get("t") or mimetypes.guess_type(str(f))[0] or "application/octet-stream")
+            ct = e.get("t") or mimetypes.guess_type(str(f))[0] or "application/octet-stream"
+            if "html" in ct and path != "/":
+                loc_redir = _localized_redirect(root, data, path, query, f)
+                if loc_redir:
+                    return ("redirect", loc_redir)
+            return ("file", f, ct)
 
     # Next.js image optimizer: serve the original file
     if path == "/_next/image" and query:
@@ -106,6 +246,20 @@ def resolve(root, raw_path: str):
         if f:
             return ("file", f, mimetypes.guess_type(str(f))[0] or "application/octet-stream")
 
+    # Fallback for sites that drop their CDN host when running off-domain (e.g. location.hostname !== origin -> /assets/...)
+    if path != "/":
+        for k in keys:
+            e = ext_by_key.get(k)
+            if e and "f" in e:
+                f = _safe(root, e["f"])
+                if f:
+                    return ("file", f, e.get("t") or mimetypes.guess_type(str(f))[0] or "application/octet-stream")
+        e = ext_by_path.get(path)
+        if e and "f" in e:
+            f = _safe(root, e["f"])
+            if f:
+                return ("file", f, e.get("t") or mimetypes.guess_type(str(f))[0] or "application/octet-stream")
+
     # Clones whose start page isn't "/" (a site that begins at /en, or a clone started from a deep page):
     # send the root to the page the clone was started from, else to the shallowest page
     if path == "/":
@@ -117,14 +271,40 @@ def resolve(root, raw_path: str):
         if pages:
             return ("redirect", pages[0])
 
-    # Unknown extension-less route of a client-side app: serve the entry page
+    # Next.js i18n data fallback: /_next/data/<buildId>/<route>.json -> /_next/data/<buildId>/<locale>/<route>.json
+    if path.startswith("/_next/data/") and path.endswith(".json"):
+        parts = path.split("/", 4)  # ['', '_next', 'data', '<buildId>', '<rest>']
+        if len(parts) == 5:
+            prefix = f"/_next/data/{parts[3]}/"
+            suffix = "/" + parts[4]
+            for kp, e in by_path.items():
+                if kp.startswith(prefix) and kp.endswith(suffix) and "f" in e:
+                    mid = kp[len(prefix):-len(suffix)]
+                    if "/" not in mid and 2 <= len(mid) <= 5:
+                        f = _safe(root, e["f"])
+                        if f:
+                            return ("file", f, e.get("t") or "application/json")
+
+    # Unknown extension-less route of a client-side app: try localized route, then serve the entry page
     if not os.path.splitext(path)[1]:
+        loc_redir = _localized_redirect(root, data, path, query)
+        if loc_redir:
+            return ("redirect", loc_redir)
         rea_hit = _resolve_rea_mock(root, "GET", path)
         if rea_hit:
             return rea_hit
         f = _safe(root, "index.html")
         if f:
             return ("file", f, "text/html")
+        start = _start_page(root)
+        if start:
+            e = data.get(start) or data.get(start.rstrip("/")) or data.get(start.rstrip("/") + "/")
+            if e and "f" in e:
+                f = _safe(root, e["f"])
+                if f:
+                    return ("file", f, "text/html")
+    if auto_heal:
+        return _auto_heal_miss(root, raw_path)
     return None
 
 
@@ -281,7 +461,7 @@ def apply_edits(root, page, changes):
 
 
 def list_pages(root):
-    data, _ = _load(Path(root))
+    data = _load(Path(root))[0]
     pages = []
     for k, v in data.items():
         if "f" in v and "html" in (v.get("t") or "") and not k.startswith("/_ext/") and "?" not in k:
@@ -297,7 +477,7 @@ def resolve_post(root, raw_path: str, body: bytes):
     path = urllib.parse.unquote(parsed.path) or "/"
     query = urllib.parse.unquote(parsed.query)
     key = path + ("?" + query if query else "")
-    data, _ = _load(root)
+    data = _load(root)[0]
     h = hashlib.md5(body or b"").hexdigest()
     for k in (f"POST {key}#{h}", f"POST {key}", f"POST {path}"):
         e = data.get(k)
@@ -336,7 +516,7 @@ class _Handler(BaseHTTPRequestHandler):
                                     b"\n".join(f.read_bytes() for f in INSPECTOR_FILES), head_only)
         if sp.path == "/__pages":
             return self._send_bytes(200, "application/json", json.dumps(list_pages(self.root)).encode(), head_only)
-        res = resolve(self.root, self.path)
+        res = resolve(self.root, self.path, auto_heal=(self.server.misses is None))
         if res is None:
             if self.server.misses is not None:
                 self.server.misses.add(self.path)  # lets the cloner's self-healing see every miss (workers included)
