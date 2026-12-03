@@ -227,7 +227,16 @@ def launch(pw, extra):
         "--enable-gpu-rasterization",
         "--enable-unsafe-swiftshader",
         "--disable-blink-features=AutomationControlled",
-    ] + extra
+    ]
+    if os.environ.get("IS_CONTAINERIZED") or os.environ.get("RAILWAY_ENVIRONMENT") or os.environ.get("RENDER"):
+        args.extend([
+            "--renderer-process-limit=1",
+            "--disable-extensions",
+            "--disable-background-networking",
+            "--disable-sync",
+            "--js-flags=--max-old-space-size=256",
+        ])
+    args.extend(extra)
 
     errors = []
     for channel in ("chrome", "chromium", None):
