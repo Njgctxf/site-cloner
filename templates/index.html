@@ -154,6 +154,7 @@
     function showToast(message, type = 'success') {
       UI.toast(message, type === 'error' ? 'err' : (type === 'info' ? '' : 'ok'));
     }
+    const escapeHtml = s => UI.esc(s);
 
     function formatBytes(bytes) {
       if (!bytes || bytes === 0) return '0 B';
