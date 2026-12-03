@@ -337,7 +337,7 @@
           return;
         }
         await Promise.all([...activeJobs.values()].map(async (j) => {
-          if (j.status === 'completed' || j.status === 'failed') return;
+          if (j.status === 'completed' || j.status === 'failed' || j.status === 'interrupted') return;
           const elapsed = Math.floor((Date.now() - j.start) / 1000);
           const localPct = Math.min(95, Math.round((elapsed / MAX_SECONDS) * 100));
           try {
@@ -362,7 +362,7 @@
               showToast(`Site cloné : ${j.url}`);
               loadSites();
               setTimeout(() => { activeJobs.delete(j.jobId); renderProgressList(); }, 1800);
-            } else if (job.status === 'failed') {
+            } else if (job.status === 'failed' || job.status === 'interrupted') {
               showToast(`${j.url} : ${job.error || "Échec du clonage"}`, "error");
               activeJobs.delete(j.jobId);
             }

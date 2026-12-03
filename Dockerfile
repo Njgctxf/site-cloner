@@ -57,5 +57,5 @@ COPY . .
 # Expose default port (Hugging Face Spaces uses 7860; Render overrides via $PORT)
 EXPOSE 7860
 
-# Start server using Gunicorn (--preload shares secret_key & reduces RAM across workers)
-CMD ["sh", "-c", "gunicorn app:app --preload --workers 2 --threads 4 --timeout 300 --bind 0.0.0.0:${PORT:-7860}"]
+# Start server using Gunicorn (1 worker + 8 threads saves RAM for Playwright Chromium subprocesses)
+CMD ["sh", "-c", "gunicorn app:app --preload --workers 1 --threads 8 --timeout 300 --bind 0.0.0.0:${PORT:-7860}"]
