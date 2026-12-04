@@ -302,7 +302,7 @@ def start_clone():
                 cwd=str(BASE_DIR),
             )
             _active_procs[job_id] = proc
-            rc = proc.wait(timeout=8 * 60)
+            rc = proc.wait(timeout=10 * 60)
             cur = jobs.get(job_id) or {}
             if cur.get("status") in ("queued", "running"):
                 msg = f"Processus interrompu (code {rc}, mémoire serveur probablement insuffisante)."
@@ -313,7 +313,7 @@ def start_clone():
                     proc.kill()
                 except Exception:
                     pass
-            jobs.update(job_id, status="failed", error="Délai maximum de clonage dépassé (8 min).")
+            jobs.update(job_id, status="failed", error="Délai maximum de clonage dépassé (10 min).")
         except Exception as e:
             jobs.update(job_id, status="failed", error=str(e))
         finally:

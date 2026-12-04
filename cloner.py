@@ -656,7 +656,10 @@ class Cloner:
         """Find asset URLs hidden in JS/CSS/JSON strings (3D models, textures, wasm...) that were never requested."""
         origin_root = f"{urllib.parse.urlparse(self.start_url).scheme}://{urllib.parse.urlparse(self.start_url).netloc}/"
         # candidates are guesses (see _guess_get): bound the whole pass in time as well
-        deadline = time.time() + self.DEEP_SCAN_SECONDS
+        deadline = min(
+            time.time() + self.DEEP_SCAN_SECONDS,
+            getattr(self, "_deep_scan_deadline", float("inf")),
+        )
         # code first: every module that is fetched can reveal more modules/assets, so keep going until nothing new
         # shows up (a fixed 2 passes x 500 candidates silently dropped lazily imported page chunks on big sites)
         for pass_no in range(8):
@@ -1374,6 +1377,7 @@ class Cloner:
 
         _th.Thread(target=_heartbeat, daemon=True).start()
         self._crawl_deadline = start + self.MAX_RUN_SECONDS * 0.55
+        self._deep_scan_deadline = start + self.MAX_RUN_SECONDS * 0.80
 
         try:
             _phase[0] = 0
