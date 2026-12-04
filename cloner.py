@@ -584,6 +584,8 @@ class Cloner:
                 b, ctx = self._open(pw2)
                 try:
                     while True:
+                        if getattr(self, "_crawl_deadline", 0) and time.time() >= self._crawl_deadline:
+                            break
                         with lock:
                             if queue and state["count"] < self.max_pages:
                                 url = queue.pop(0)
@@ -1371,6 +1373,7 @@ class Cloner:
                 time.sleep(3)
 
         _th.Thread(target=_heartbeat, daemon=True).start()
+        self._crawl_deadline = start + self.MAX_RUN_SECONDS * 0.55
 
         try:
             _phase[0] = 0
