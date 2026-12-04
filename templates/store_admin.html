@@ -1266,15 +1266,29 @@
         <div class="panel-head">
           <div>
             <h2>Produits de la boutique ({{ products|length }})</h2>
-            <span class="sub">Gère la visibilité, les tarifs, les fichiers livrables et les aperçus.</span>
+            <span class="sub">Classe par catégorie, modifie nom, prix, catégorie ou miniature, et génère le ZIP livrable en 1 clic.</span>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <input id="prodSearch" class="ui-input" style="max-width:220px;padding:8px 12px" type="search" placeholder="Rechercher un produit…">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <input id="prodSearch" class="ui-input" style="max-width:200px;padding:8px 12px" type="search" placeholder="Rechercher un produit…">
+            <select id="prodSort" class="ui-select" style="max-width:170px;padding:8px 10px">
+              <option value="default">Ordre par défaut</option>
+              <option value="cat">Trier par catégorie</option>
+              <option value="name">Trier par nom (A-Z)</option>
+              <option value="price-asc">Prix croissant</option>
+              <option value="price-desc">Prix décroissant</option>
+            </select>
             <button type="button" class="ui-btn primary btn-xs" onclick="openNewProduct()">+ Nouveau produit</button>
           </div>
         </div>
 
         {% if products %}
+        {% set cats = products|map(attribute='category')|map('default', 'Template')|unique|sort|list %}
+        <div id="prodCatBar" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px">
+          <button type="button" class="period-btn on" data-cat="">Toutes ({{ products|length }})</button>
+          {% for cat in cats %}
+          <button type="button" class="period-btn" data-cat="{{ cat|lower }}">{{ cat }} ({{ products|selectattr('category', 'equalto', cat)|list|length }})</button>
+          {% endfor %}
+        </div>
         <div class="table-wrap">
           <table class="tbl" id="prodTable">
             <thead>
@@ -1282,7 +1296,10 @@
             </thead>
             <tbody>
               {% for p in products %}
-              <tr data-prod-q="{{ (p.title ~ ' ' ~ (p.category or '') ~ ' ' ~ p.slug)|lower }}">
+              <tr data-prod-q="{{ (p.title ~ ' ' ~ (p.category or '') ~ ' ' ~ p.slug)|lower }}"
+                  data-prod-cat="{{ (p.category or 'Template')|lower }}"
+                  data-prod-name="{{ p.title|lower }}"
+                  data-prod-price="{{ p.price_cents or 0 }}">
                 <td>
                   <div class="prod-cell">
                     <div class="prod-thumb">
@@ -1297,8 +1314,17 @@
                 </td>
                 <td><span class="ui-badge">{{ p.category or 'Template' }}</span></td>
                 <td><strong>{{ money(p.price_cents, p.currency) }}</strong></td>
-                <td style="font-size:.78rem;color:{{ '#6ee7b7' if p.file else '#fcd34d' }}">
-                  {{ p.download_name or p.file or 'Aucun fichier' }}
+                <td style="font-size:.78rem;color:{{ '#059669' if p.file else '#d97706' }}">
+                  {% if p.file %}
+                    {{ p.download_name or p.file }}
+                  {% else %}
+                    <div>Aucun fichier</div>
+                    {% if p.source_site_id %}
+                    <form method="post" action="{{ url_for('store.admin_product_build_zip', pid=p.id) }}" style="margin-top:4px">
+                      <button class="ui-btn ghost btn-xs" type="submit" style="padding:3px 8px;font-size:.72rem">Générer ZIP</button>
+                    </form>
+                    {% endif %}
+                  {% endif %}
                 </td>
                 <td>
                   {% if p.published %}<span class="ui-badge ok">Publié</span>
@@ -1306,10 +1332,12 @@
                 </td>
                 <td>
                   <div class="row-actions">
+                    <button type="button" class="ui-btn primary btn-xs"
+                            onclick='openQuickProdModal({{ {"id": p.id, "title": p.title, "category": p.category or "Template", "price": "%.2f"|format((p.price_cents or 0)/100), "cover_url": (url_for("store.media", pid=p.id, filename=p.cover) if p.cover else "")}|tojson }})'>Modifier</button>
                     <form method="post" action="{{ url_for('store.admin_product_toggle', pid=p.id) }}">
                       <button class="ui-btn ghost btn-xs" type="submit">{{ 'Masquer' if p.published else 'Publier' }}</button>
                     </form>
-                    <a class="ui-btn ghost btn-xs" href="{{ url_for('store.admin_product_edit', pid=p.id) }}">Éditer</a>
+                    <a class="ui-btn ghost btn-xs" href="{{ url_for('store.admin_product_edit', pid=p.id) }}">Complet</a>
                     <a class="ui-btn ghost btn-xs" href="{{ url_for('store.product_page', slug=p.slug) }}" target="_blank">Voir ↗</a>
                     <form method="post" action="{{ url_for('store.admin_product_delete', pid=p.id) }}"
                           onsubmit="return confirm('Supprimer définitivement « {{ p.title|replace("'", "") }} » ?')">
@@ -1836,6 +1864,53 @@ SMTP_FROM=Boutique <contact@ton-domaine.com></div>
     </form>
   </div>
 </div>
+
+<!-- Modal : Modification rapide produit (nom, prix, catégorie, miniature) -->
+<div class="modal-bg" id="quickProdModal">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h3>Modifier le produit</h3>
+      <button type="button" class="close-x" onclick="closeModal('quickProdModal')">×</button>
+    </div>
+    <form class="ui-form" id="quickProdForm" method="post" enctype="multipart/form-data">
+      <div class="field">
+        <label for="qp_title">Nom du site / produit</label>
+        <input class="ui-input" id="qp_title" name="title" required maxlength="120">
+      </div>
+      <div class="form-row">
+        <div class="field">
+          <label for="qp_price">Prix ({{ currency|upper }})</label>
+          <input class="ui-input" id="qp_price" name="price" inputmode="decimal" required placeholder="29.00">
+        </div>
+        <div class="field">
+          <label for="qp_category">Catégorie</label>
+          <input class="ui-input" id="qp_category" name="category" list="qp_cat_list" required placeholder="Template">
+          <datalist id="qp_cat_list">
+            <option value="Template">
+            <option value="3D / WebGL">
+            <option value="SaaS / IA">
+            <option value="E-commerce">
+            <option value="Portfolio">
+            <option value="Restaurant">
+            <option value="Sport / Luxe">
+            <option value="Landing Page">
+          </datalist>
+        </div>
+      </div>
+      <div class="field">
+        <label for="qp_cover">Nouvelle image de miniature</label>
+        <div id="qp_cover_preview" style="margin-bottom:8px;display:none">
+          <img id="qp_cover_img" src="" alt="" style="max-height:110px;border-radius:10px;border:1px solid var(--card-border)">
+        </div>
+        <input id="qp_cover" name="cover" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif">
+      </div>
+      <div style="display:flex;gap:10px;justify-content:flex-end">
+        <button type="button" class="ui-btn ghost" onclick="closeModal('quickProdModal')">Annuler</button>
+        <button type="submit" class="ui-btn primary">Enregistrer</button>
+      </div>
+    </form>
+  </div>
+</div>
 {% endblock %}
 
 {% block scripts %}
@@ -1896,7 +1971,53 @@ function bindFilter(inputId, selector, attr) {
   });
 }
 bindFilter('siteSearch', '#sitesGrid .site-card', 'data-site-q');
-bindFilter('prodSearch', '#prodTable tbody tr', 'data-prod-q');
+function openQuickProdModal(p) {
+  document.getElementById('quickProdForm').action = '/shop/admin/products/' + encodeURIComponent(p.id) + '/quick-edit';
+  document.getElementById('qp_title').value = p.title || '';
+  document.getElementById('qp_price').value = p.price || '0.00';
+  document.getElementById('qp_category').value = p.category || 'Template';
+  document.getElementById('qp_cover').value = '';
+  const prev = document.getElementById('qp_cover_preview');
+  const img = document.getElementById('qp_cover_img');
+  if (p.cover_url) { img.src = p.cover_url; prev.style.display = 'block'; }
+  else { prev.style.display = 'none'; }
+  document.getElementById('quickProdModal').classList.add('open');
+}
+
+// Product search + category filter + sort
+let activeProdCat = '';
+function filterProducts() {
+  const q = (document.getElementById('prodSearch')?.value || '').trim().toLowerCase();
+  document.querySelectorAll('#prodTable tbody tr').forEach(tr => {
+    const matchQ = !q || (tr.dataset.prodQ || '').includes(q);
+    const matchCat = !activeProdCat || (tr.dataset.prodCat || '') === activeProdCat;
+    tr.style.display = (matchQ && matchCat) ? '' : 'none';
+  });
+}
+document.getElementById('prodSearch')?.addEventListener('input', filterProducts);
+document.querySelectorAll('#prodCatBar [data-cat]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#prodCatBar [data-cat]').forEach(b => b.classList.remove('on'));
+    btn.classList.add('on');
+    activeProdCat = btn.dataset.cat || '';
+    filterProducts();
+  });
+});
+document.getElementById('prodSort')?.addEventListener('change', (e) => {
+  const tbody = document.querySelector('#prodTable tbody');
+  if (!tbody) return;
+  const rows = Array.from(tbody.querySelectorAll('tr'));
+  const mode = e.target.value;
+  rows.sort((a, b) => {
+    if (mode === 'cat') return (a.dataset.prodCat || '').localeCompare(b.dataset.prodCat || '') || (a.dataset.prodName || '').localeCompare(b.dataset.prodName || '');
+    if (mode === 'name') return (a.dataset.prodName || '').localeCompare(b.dataset.prodName || '');
+    if (mode === 'price-asc') return Number(a.dataset.prodPrice || 0) - Number(b.dataset.prodPrice || 0);
+    if (mode === 'price-desc') return Number(b.dataset.prodPrice || 0) - Number(a.dataset.prodPrice || 0);
+    return 0;
+  });
+  rows.forEach(r => tbody.appendChild(r));
+});
+
 bindFilter('clientSearch', '#clientTable tbody tr', 'data-client-q');
 bindFilter('accountSearch', '#accountTable tbody tr', 'data-acc-q');
 

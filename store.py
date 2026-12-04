@@ -1635,6 +1635,61 @@ def admin_from_clone(site_id):
     )
 
 
+@store_bp.route("/admin/products/<int:pid>/quick-edit", methods=["POST"])
+@admin_required
+def admin_product_quick_edit(pid):
+    product = get_product_by_id(pid)
+    if not product:
+        abort(404)
+    title = (request.form.get("title") or product["title"]).strip()[:120]
+    category = (request.form.get("category") or product.get("category") or "Template").strip()[:60] or "Template"
+    price_cents = _parse_price(request.form.get("price"))
+    now = int(time.time())
+    with closing(_connect()) as conn, conn:
+        conn.execute(
+            "UPDATE products SET title = ?, category = ?, price_cents = ?, updated_at = ? WHERE id = ?",
+            (title, category, price_cents, now, pid),
+        )
+    cover = request.files.get("cover")
+    if cover and cover.filename:
+        ext = Path(cover.filename).suffix.lower()
+        if ext in _IMAGE_EXTS:
+            media_dir = _media_dir() / str(pid)
+            media_dir.mkdir(parents=True, exist_ok=True)
+            cover_name = "cover" + ext
+            cover.save(media_dir / cover_name)
+            with closing(_connect()) as conn, conn:
+                conn.execute("UPDATE products SET cover = ?, updated_at = ? WHERE id = ?", (cover_name, now, pid))
+    return redirect(url_for("store.admin", tab="products", ok=f"« {title} » mis à jour."))
+
+
+@store_bp.route("/admin/products/<int:pid>/build-zip", methods=["POST"])
+@admin_required
+def admin_product_build_zip(pid):
+    product = get_product_by_id(pid)
+    if not product:
+        abort(404)
+    site_id = (product.get("source_site_id") or "").strip()
+    providers = current_app.config.get("STORE_PROVIDERS") or {}
+    cloned_dir = providers.get("cloned_dir")
+    if not site_id or not cloned_dir:
+        return redirect(url_for("store.admin", tab="products", err="Aucun site source associé à ce produit."))
+    site_dir = (Path(cloned_dir) / site_id).resolve()
+    if not site_dir.is_dir():
+        return redirect(url_for("store.admin", tab="products", err="Dossier du site cloné introuvable."))
+    files_dir = _files_dir() / str(pid)
+    files_dir.mkdir(parents=True, exist_ok=True)
+    zip_name = f"{product['slug']}.zip"
+    zip_path = files_dir / zip_name
+    _package_cloned_site_zip(site_dir, zip_path)
+    with closing(_connect()) as conn, conn:
+        conn.execute(
+            "UPDATE products SET file = ?, download_name = ?, updated_at = ? WHERE id = ?",
+            (zip_name, zip_name, int(time.time()), pid),
+        )
+    return redirect(url_for("store.admin", tab="products", ok=f"Archive ZIP générée pour « {product['title']} »."))
+
+
 @store_bp.route("/admin/products/<int:pid>/edit")
 @admin_required
 def admin_product_edit(pid):
