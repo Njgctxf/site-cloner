@@ -103,14 +103,145 @@
   .tab-pane { display: none; flex-direction: column; gap: 20px; }
   .tab-pane.on { display: flex; }
 
-  /* KPI grid */
+  /* Top bar */
+  .dash-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    border-radius: 14px;
+    border: 1px solid rgba(255,255,255,.08);
+    background: linear-gradient(180deg, rgba(14,21,46,.78), rgba(8,13,30,.9));
+    flex-wrap: wrap;
+  }
+  .topbar-search {
+    position: relative;
+    flex: 1 1 260px;
+    max-width: 420px;
+  }
+  .topbar-search svg {
+    position: absolute;
+    left: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--dim);
+    pointer-events: none;
+  }
+  .topbar-search input {
+    width: 100%;
+    padding: 9px 12px 9px 36px;
+    border-radius: 10px;
+    border: 1px solid rgba(255,255,255,.09);
+    background: rgba(5,9,24,.7);
+    color: #fff;
+    font: inherit;
+    font-size: .85rem;
+    outline: none;
+  }
+  .topbar-search input:focus { border-color: var(--accent); }
+  .topbar-right { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+  .icon-btn {
+    position: relative;
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    border: 1px solid rgba(255,255,255,.09);
+    background: rgba(255,255,255,.04);
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+  .icon-btn:hover { background: rgba(255,255,255,.08); }
+  .notif-dot {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    min-width: 17px;
+    height: 17px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: #ef4444;
+    color: #fff;
+    font-size: .68rem;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .pop-wrap { position: relative; }
+  .pop-menu {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 8px);
+    width: 290px;
+    padding: 10px;
+    border-radius: 14px;
+    border: 1px solid rgba(255,255,255,.12);
+    background: #0a1026;
+    box-shadow: 0 20px 60px rgba(0,0,0,.75);
+    z-index: 60;
+    display: none;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .pop-menu.open { display: flex; }
+  .profile-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    padding: 5px 10px 5px 6px;
+    border-radius: 11px;
+    border: 1px solid rgba(255,255,255,.09);
+    background: rgba(255,255,255,.04);
+    color: #fff;
+    font: inherit;
+    font-size: .84rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .profile-avatar {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: var(--grad);
+    color: #fff;
+    font-size: .74rem;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .pop-link {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 10px;
+    border-radius: 9px;
+    color: var(--muted);
+    text-decoration: none;
+    font-size: .83rem;
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+    text-align: left;
+    width: 100%;
+  }
+  .pop-link:hover { background: rgba(255,255,255,.06); color: #fff; }
+
+  /* KPI grid (4 max) */
   .kpi-grid {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 14px;
   }
   @media (max-width: 1100px) {
-    .kpi-grid { grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); }
+    .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 600px) {
+    .kpi-grid { grid-template-columns: 1fr; }
   }
   .kpi-card {
     padding: 18px 20px;
@@ -121,9 +252,78 @@
     flex-direction: column;
     gap: 6px;
   }
+  .kpi-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .kpi-label { font-size: .76rem; font-weight: 600; color: var(--dim); text-transform: uppercase; letter-spacing: .04em; }
+  .kpi-delta {
+    font-size: .72rem;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(255,255,255,.07);
+    color: var(--muted);
+  }
+  .kpi-delta.up { background: rgba(52,211,153,.14); color: #34d399; }
+  .kpi-delta.down { background: rgba(248,113,113,.14); color: #f87171; }
   .kpi-val { font-size: 1.75rem; font-weight: 800; letter-spacing: -.03em; color: #fff; line-height: 1.1; }
   .kpi-sub { font-size: .78rem; color: var(--muted); }
+
+  /* 2-col overview layout */
+  .dash-grid-2 {
+    display: grid;
+    grid-template-columns: 1.55fr 1fr;
+    gap: 16px;
+    align-items: stretch;
+  }
+  @media (max-width: 1020px) {
+    .dash-grid-2 { grid-template-columns: 1fr; }
+  }
+  .period-tabs {
+    display: inline-flex;
+    padding: 3px;
+    border-radius: 10px;
+    background: rgba(255,255,255,.05);
+    border: 1px solid rgba(255,255,255,.08);
+    gap: 2px;
+  }
+  .period-btn {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: .76rem;
+    font-weight: 600;
+    padding: 5px 10px;
+    border-radius: 7px;
+    cursor: pointer;
+  }
+  .period-btn.on { background: var(--accent); color: #fff; }
+  .chart-box { width: 100%; height: 210px; position: relative; }
+  .chart-svg { width: 100%; height: 100%; display: block; }
+  .donut-wrap { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+  .donut-legend { flex: 1 1 160px; display: flex; flex-direction: column; gap: 8px; }
+  .donut-row { display: flex; align-items: center; justify-content: space-between; font-size: .83rem; gap: 8px; }
+  .donut-swatch { width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; }
+  .top-prod-list { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.07); }
+  .top-prod-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: .84rem; padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,.03); }
+  .alert-list { display: flex; flex-direction: column; gap: 10px; }
+  .alert-item {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    border: 1px solid rgba(255,255,255,.08);
+    background: rgba(255,255,255,.03);
+  }
+  .alert-item.danger { border-color: rgba(248,113,113,.35); background: rgba(248,113,113,.07); }
+  .alert-item.warn { border-color: rgba(251,191,36,.35); background: rgba(251,191,36,.07); }
+  .alert-item.info { border-color: rgba(56,189,248,.3); background: rgba(56,189,248,.06); }
+  .alert-item strong { display: block; font-size: .86rem; color: #fff; }
+  .alert-item p { margin: 2px 0 0; font-size: .78rem; color: var(--muted); }
+  .ui-badge.new { background: rgba(56,189,248,.16); color: #38bdf8; border: 1px solid rgba(56,189,248,.35); }
+  .ui-badge.delivered { background: rgba(168,85,247,.16); color: #c084fc; border: 1px solid rgba(168,85,247,.35); }
+  .ui-badge.danger { background: rgba(248,113,113,.16); color: #f87171; border: 1px solid rgba(248,113,113,.35); }
 
   /* Panels */
   .panel {
@@ -380,11 +580,57 @@
       </div>
       <a class="ui-btn ghost btn-xs" href="/__sc/" style="justify-content:center;margin-top:4px">Ouvrir le Cloneur ↗</a>
       <a class="ui-btn ghost btn-xs" href="{{ url_for('store.index') }}" target="_blank" style="justify-content:center">Voir la boutique ↗</a>
+      <a class="ui-btn danger btn-xs" href="{% if admin_identity.has_session %}/account/logout{% else %}/__sc/{% endif %}" style="justify-content:center;margin-top:2px">Déconnexion</a>
     </div>
   </aside>
 
   <!-- Main Workspace -->
   <main class="dash-main">
+    <!-- Top bar: Recherche, Notifications, Profil -->
+    <div class="dash-topbar">
+      <div class="topbar-search">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input id="dashGlobalSearch" type="search" placeholder="Rechercher une commande, un produit, un client ou un site…">
+      </div>
+      <div class="topbar-right">
+        <div class="pop-wrap">
+          <button type="button" class="icon-btn" id="notifToggle" aria-label="Notifications">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            {% if analytics.alerts %}
+            <span class="notif-dot">{{ analytics.alerts|length }}</span>
+            {% endif %}
+          </button>
+          <div class="pop-menu" id="notifMenu">
+            <strong style="font-size:.82rem;padding:4px 6px;color:#fff">Notifications ({{ analytics.alerts|length }})</strong>
+            {% if analytics.alerts %}
+              {% for a in analytics.alerts %}
+              <button type="button" class="pop-link" onclick="switchTab('{{ a.tab }}'); closeMenus();">
+                <span>{{ a.title }}</span>
+                <span style="color:var(--accent)">→</span>
+              </button>
+              {% endfor %}
+            {% else %}
+              <span style="font-size:.8rem;color:var(--dim);padding:6px">Aucune alerte en cours.</span>
+            {% endif %}
+          </div>
+        </div>
+        <div class="pop-wrap">
+          <button type="button" class="profile-btn" id="profileToggle">
+            <span class="profile-avatar">{{ admin_identity.initials }}</span>
+            <span>{{ admin_identity.name }}</span>
+          </button>
+          <div class="pop-menu" id="profileMenu" style="width:210px">
+            {% if admin_identity.has_session %}
+            <a class="pop-link" href="/account/profile">Mon profil</a>
+            {% endif %}
+            <a class="pop-link" href="{{ url_for('store.index') }}" target="_blank">Voir la boutique</a>
+            <button type="button" class="pop-link" onclick="switchTab('settings'); closeMenus();">Paramètres</button>
+            <a class="pop-link" href="{% if admin_identity.has_session %}/account/logout{% else %}/__sc/{% endif %}" style="color:#f87171">Déconnexion</a>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div class="dash-header">
       <div>
         <h1>Tableau de bord · {{ settings.brand_name }}</h1>
@@ -403,29 +649,174 @@
     <section class="tab-pane{% if active_tab == 'overview' %} on{% endif %}" id="tab-overview">
       <div class="kpi-grid">
         <div class="kpi-card">
-          <span class="kpi-label">Chiffre d'affaires</span>
+          <div class="kpi-top">
+            <span class="kpi-label">Chiffre d'affaires</span>
+            {% if analytics.revenue_delta is not none %}
+            <span class="kpi-delta {{ 'up' if analytics.revenue_delta >= 0 else 'down' }}">{{ '+' if analytics.revenue_delta >= 0 else '' }}{{ analytics.revenue_delta }} %</span>
+            {% else %}<span class="kpi-delta">—</span>{% endif %}
+          </div>
           <span class="kpi-val">{{ stats.revenue_formatted }}</span>
-          <span class="kpi-sub">{{ stats.paid_orders }} commande(s) payée(s)</span>
+          <span class="kpi-sub">{{ stats.paid_orders }} vente(s) payée(s) · 30j</span>
         </div>
         <div class="kpi-card">
-          <span class="kpi-label">Commandes</span>
+          <div class="kpi-top">
+            <span class="kpi-label">Commandes</span>
+            {% if analytics.orders_delta is not none %}
+            <span class="kpi-delta {{ 'up' if analytics.orders_delta >= 0 else 'down' }}">{{ '+' if analytics.orders_delta >= 0 else '' }}{{ analytics.orders_delta }} %</span>
+            {% else %}<span class="kpi-delta">—</span>{% endif %}
+          </div>
           <span class="kpi-val">{{ stats.total_orders }}</span>
           <span class="kpi-sub">{{ stats.pending_orders }} en attente · {{ stats.total_downloads }} téléch.</span>
         </div>
         <div class="kpi-card">
-          <span class="kpi-label">Clients</span>
+          <div class="kpi-top">
+            <span class="kpi-label">Clients</span>
+            {% if analytics.clients_delta is not none %}
+            <span class="kpi-delta {{ 'up' if analytics.clients_delta >= 0 else 'down' }}">{{ '+' if analytics.clients_delta >= 0 else '' }}{{ analytics.clients_delta }} %</span>
+            {% else %}<span class="kpi-delta">—</span>{% endif %}
+          </div>
           <span class="kpi-val">{{ stats.total_clients }}</span>
-          <span class="kpi-sub">{{ stats.vip_clients }} VIP enregistrés</span>
+          <span class="kpi-sub">{{ stats.vip_clients }} VIP enregistré(s)</span>
         </div>
         <div class="kpi-card">
-          <span class="kpi-label">Catalogue boutique</span>
-          <span class="kpi-val">{{ stats.published_products }}</span>
-          <span class="kpi-sub">{{ stats.draft_products }} brouillon(s) · {{ stats.total_products }} total</span>
+          <div class="kpi-top">
+            <span class="kpi-label">Panier moyen</span>
+            {% if analytics.aov_delta is not none %}
+            <span class="kpi-delta {{ 'up' if analytics.aov_delta >= 0 else 'down' }}">{{ '+' if analytics.aov_delta >= 0 else '' }}{{ analytics.aov_delta }} %</span>
+            {% else %}<span class="kpi-delta">—</span>{% endif %}
+          </div>
+          <span class="kpi-val">{{ analytics.aov_formatted }}</span>
+          <span class="kpi-sub">{{ stats.published_products }} produit(s) en ligne</span>
         </div>
-        <div class="kpi-card">
-          <span class="kpi-label">Sites clonés</span>
-          <span class="kpi-val">{{ stats.total_sites }}</span>
-          <span class="kpi-sub">{{ stats.published_sites }} en vente · {{ stats.running_servers }} serveur(s) actif(s)</span>
+      </div>
+
+      <!-- Évolution des ventes + Alertes -->
+      <div class="dash-grid-2">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Évolution des ventes</h2>
+              <span class="sub" id="salesChartSub">Chiffre d'affaires encaissé sur la période</span>
+            </div>
+            <div class="period-tabs" role="tablist">
+              <button type="button" class="period-btn" data-period="today">Aujourd'hui</button>
+              <button type="button" class="period-btn on" data-period="7d">7 jours</button>
+              <button type="button" class="period-btn" data-period="30d">30 jours</button>
+            </div>
+          </div>
+          <div class="chart-box">
+            <svg id="salesChartSvg" class="chart-svg" viewBox="0 0 640 200" preserveAspectRatio="none"></svg>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Alertes & Actions</h2>
+              <span class="sub">Ce qu'il faut traiter maintenant</span>
+            </div>
+          </div>
+          {% if analytics.alerts %}
+          <div class="alert-list">
+            {% for a in analytics.alerts %}
+            <div class="alert-item {{ a.level }}">
+              <div>
+                <strong>{{ a.title }}</strong>
+                <p>{{ a.desc }}</p>
+              </div>
+              <button type="button" class="ui-btn ghost btn-xs" onclick="switchTab('{{ a.tab }}')">Voir →</button>
+            </div>
+            {% endfor %}
+          </div>
+          {% else %}
+          <p style="margin:0;color:#34d399;font-size:.88rem">Tout est à jour : aucune commande en attente ni produit sans fichier.</p>
+          {% endif %}
+        </div>
+      </div>
+
+      <!-- Répartition + Meilleurs produits + Dernières commandes -->
+      <div class="dash-grid-2">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Dernières commandes</h2>
+              <span class="sub">Suivi temps réel des achats</span>
+            </div>
+            <button type="button" class="ui-btn ghost btn-xs" onclick="switchTab('orders')">Tout voir ({{ stats.total_orders }}) →</button>
+          </div>
+          {% if orders %}
+          <div class="table-wrap">
+            <table class="tbl">
+              <thead>
+                <tr><th>Numéro</th><th>Client</th><th>Montant</th><th>Statut</th><th>Date</th></tr>
+              </thead>
+              <tbody>
+                {% for o in orders[:6] %}
+                <tr>
+                  <td><strong>#{{ o.id }}</strong> <span style="color:var(--dim);font-size:.78rem">{{ o.product_title or ('#' ~ o.product_id) }}</span></td>
+                  <td>{{ o.email or '—' }}</td>
+                  <td>{{ money(o.amount_cents, o.currency) }}</td>
+                  <td>
+                    {% if o.status == 'cancelled' or o.status == 'refunded' %}
+                      <span class="ui-badge danger">Annulée</span>
+                    {% elif o.status == 'paid' and (o.downloads or 0) > 0 %}
+                      <span class="ui-badge delivered">Livrée</span>
+                    {% elif o.status == 'paid' %}
+                      <span class="ui-badge ok">Payée</span>
+                    {% elif o.status == 'new' %}
+                      <span class="ui-badge new">Nouvelle</span>
+                    {% else %}
+                      <span class="ui-badge warn">En attente</span>
+                    {% endif %}
+                  </td>
+                  <td style="white-space:nowrap;color:var(--dim)">{{ o.created_at|datetimeformat }}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% else %}
+          <p style="margin:0;color:var(--dim);font-size:.88rem">Aucune commande pour l'instant. Tu peux créer une commande test dans l'onglet Commandes.</p>
+          {% endif %}
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Répartition & Meilleurs produits</h2>
+              <span class="sub">{% if analytics.breakdown_mode == 'sales' %}Ventes par catégorie{% else %}Catalogue par catégorie{% endif %}</span>
+            </div>
+          </div>
+          {% if analytics.categories %}
+          <div class="donut-wrap">
+            <svg id="catDonutSvg" width="124" height="124" viewBox="0 0 120 120"></svg>
+            <div class="donut-legend">
+              {% for c in analytics.categories %}
+              <div class="donut-row">
+                <span style="display:inline-flex;align-items:center;gap:7px">
+                  <span class="donut-swatch" style="background:{{ c.color }}"></span>
+                  <span>{{ c.name }}</span>
+                </span>
+                <strong>{{ c.pct }}% · {{ c.formatted }}</strong>
+              </div>
+              {% endfor %}
+            </div>
+          </div>
+          {% else %}
+          <p style="margin:0;color:var(--dim);font-size:.85rem">Ajoute un produit pour afficher la répartition.</p>
+          {% endif %}
+
+          {% if analytics.top_products %}
+          <div class="top-prod-list">
+            <strong style="font-size:.82rem;color:var(--dim);text-transform:uppercase;letter-spacing:.04em">Meilleurs produits vendus</strong>
+            {% for tp in analytics.top_products %}
+            <div class="top-prod-item">
+              <span><strong>{{ tp.title }}</strong> <span style="color:var(--dim);font-size:.76rem">({{ tp.sales }} vente{{ 's' if tp.sales > 1 else '' }})</span></span>
+              <strong>{{ tp.revenue_formatted }}</strong>
+            </div>
+            {% endfor %}
+          </div>
+          {% endif %}
         </div>
       </div>
 
@@ -451,39 +842,6 @@
           </div>
           {% endfor %}
         </div>
-      </div>
-
-      <!-- Quick recent orders -->
-      <div class="panel">
-        <div class="panel-head">
-          <h2>Dernières commandes</h2>
-          <button type="button" class="ui-btn ghost btn-xs" onclick="switchTab('orders')">Tout voir ({{ stats.total_orders }}) →</button>
-        </div>
-        {% if orders %}
-        <div class="table-wrap">
-          <table class="tbl">
-            <thead>
-              <tr><th>Date</th><th>Produit</th><th>Client</th><th>Montant</th><th>Statut</th></tr>
-            </thead>
-            <tbody>
-              {% for o in orders[:5] %}
-              <tr>
-                <td style="white-space:nowrap;color:var(--dim)">{{ o.created_at|datetimeformat }}</td>
-                <td><strong>{{ o.product_title or ('#' ~ o.product_id) }}</strong></td>
-                <td>{{ o.email or '—' }}</td>
-                <td>{{ money(o.amount_cents, o.currency) }}</td>
-                <td>
-                  {% if o.status == 'paid' %}<span class="ui-badge ok">Payée</span>
-                  {% else %}<span class="ui-badge warn">En attente</span>{% endif %}
-                </td>
-              </tr>
-              {% endfor %}
-            </tbody>
-          </table>
-        </div>
-        {% else %}
-        <p style="margin:0;color:var(--dim);font-size:.88rem">Aucune commande pour l'instant. Tu peux créer une commande test dans l'onglet Commandes.</p>
-        {% endif %}
       </div>
     </section>
 
@@ -1246,5 +1604,95 @@ async function deleteClonedSite(siteId, label) {
   if (res.ok) location.reload();
   else alert('Erreur lors de la suppression.');
 }
+
+// Topbar dropdowns & global search
+const notifMenu = document.getElementById('notifMenu');
+const profileMenu = document.getElementById('profileMenu');
+function closeMenus() {
+  notifMenu?.classList.remove('open');
+  profileMenu?.classList.remove('open');
+}
+document.getElementById('notifToggle')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const open = !notifMenu?.classList.contains('open');
+  closeMenus();
+  if (open) notifMenu?.classList.add('open');
+});
+document.getElementById('profileToggle')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const open = !profileMenu?.classList.contains('open');
+  closeMenus();
+  if (open) profileMenu?.classList.add('open');
+});
+document.addEventListener('click', closeMenus);
+
+const globalSearch = document.getElementById('dashGlobalSearch');
+if (globalSearch) {
+  globalSearch.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    const q = globalSearch.value.trim().toLowerCase();
+    if (!q) return;
+    const siteInput = document.getElementById('siteSearch');
+    if (siteInput) { siteInput.value = q; siteInput.dispatchEvent(new Event('input')); }
+    switchTab('products');
+  });
+}
+
+// Sales chart (today / 7d / 30d)
+const SALES_SERIES = {{ analytics.series|tojson }};
+function renderSalesChart(period) {
+  const svg = document.getElementById('salesChartSvg');
+  if (!svg) return;
+  const data = SALES_SERIES[period] || SALES_SERIES['7d'] || [];
+  const W = 640, H = 200, padL = 36, padR = 14, padT = 16, padB = 28;
+  const innerW = W - padL - padR, innerH = H - padT - padB;
+  const maxAmt = Math.max(1, ...data.map(d => d.amount || 0));
+  const step = innerW / Math.max(1, data.length);
+  const barW = Math.max(6, Math.min(28, step * 0.56));
+  const labelEvery = data.length > 14 ? 5 : 1;
+
+  let html = '';
+  for (let g = 0; g <= 3; g++) {
+    const y = padT + (innerH * g / 3);
+    const val = Math.round(maxAmt * (1 - g / 3));
+    html += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="rgba(255,255,255,0.07)" stroke-dasharray="3 3"/>`;
+    html += `<text x="${padL - 6}" y="${y + 4}" text-anchor="end" fill="#64748b" font-size="10">${val}€</text>`;
+  }
+  data.forEach((d, i) => {
+    const h = Math.max(2, ((d.amount || 0) / maxAmt) * innerH);
+    const x = padL + i * step + (step - barW) / 2;
+    const y = padT + innerH - h;
+    html += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="4" fill="url(#barGrad)"><title>${d.label} : ${d.amount} € (${d.count} cmd)</title></rect>`;
+    if (i % labelEvery === 0 || i === data.length - 1) {
+      html += `<text x="${(x + barW / 2).toFixed(1)}" y="${H - 8}" text-anchor="middle" fill="#94a3b8" font-size="10">${d.label}</text>`;
+    }
+  });
+  svg.innerHTML = `<defs><linearGradient id="barGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#7c5cff"/><stop offset="100%" stop-color="#38bdf8" stop-opacity="0.65"/></linearGradient></defs>${html}`;
+}
+document.querySelectorAll('.period-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.period-btn').forEach(b => b.classList.remove('on'));
+    btn.classList.add('on');
+    renderSalesChart(btn.dataset.period);
+  });
+});
+renderSalesChart('7d');
+
+// Category donut SVG
+(function renderCatDonut() {
+  const svg = document.getElementById('catDonutSvg');
+  if (!svg) return;
+  const cats = {{ analytics.categories|tojson }};
+  if (!cats.length) return;
+  const r = 44, cx = 60, cy = 60, C = 2 * Math.PI * r;
+  let offset = 0;
+  let segs = '';
+  cats.forEach(c => {
+    const len = Math.max(2, (c.pct / 100) * C);
+    segs += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${c.color}" stroke-width="14" stroke-dasharray="${len.toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 ${cx} ${cy})"/>`;
+    offset += len;
+  });
+  svg.innerHTML = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="14"/>${segs}`;
+})();
 </script>
 {% endblock %}

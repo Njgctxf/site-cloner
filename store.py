@@ -913,6 +913,147 @@ def _admin_stats(products, orders, clients, cloned_sites, jobs):
     }
 
 
+def _pct_delta(cur_val, prev_val):
+    """Return signed integer percentage delta or None when no prior baseline exists."""
+    if prev_val <= 0:
+        return 100 if cur_val > 0 else None
+    return round(((cur_val - prev_val) / prev_val) * 100)
+
+
+def _admin_analytics(products, orders, clients):
+    """Compute real KPI deltas, sales time-series (today/7d/30d), breakdown, top products, and alerts."""
+    from datetime import datetime, timedelta
+    cur = currency_default()
+    now_ts = int(time.time())
+    day_sec = 86400
+    cur_start = now_ts - 30 * day_sec
+    prev_start = now_ts - 60 * day_sec
+
+    paid = [o for o in orders if o.get("status") == "paid"]
+    rev_cur = sum(int(o.get("amount_cents") or 0) for o in paid if int(o.get("paid_at") or o.get("created_at") or 0) >= cur_start)
+    rev_prev = sum(int(o.get("amount_cents") or 0) for o in paid if prev_start <= int(o.get("paid_at") or o.get("created_at") or 0) < cur_start)
+
+    ord_cur = [o for o in orders if int(o.get("created_at") or 0) >= cur_start]
+    ord_prev = [o for o in orders if prev_start <= int(o.get("created_at") or 0) < cur_start]
+
+    cli_cur = sum(1 for c in clients if int(c.get("created_at") or 0) >= cur_start)
+    cli_prev = sum(1 for c in clients if prev_start <= int(c.get("created_at") or 0) < cur_start)
+
+    total_rev_cents = sum(int(o.get("amount_cents") or 0) for o in paid)
+    aov_cents = round(total_rev_cents / len(paid)) if paid else 0
+    paid_cur = [o for o in paid if int(o.get("paid_at") or o.get("created_at") or 0) >= cur_start]
+    paid_prev = [o for o in paid if prev_start <= int(o.get("paid_at") or o.get("created_at") or 0) < cur_start]
+    aov_cur = round(rev_cur / len(paid_cur)) if paid_cur else 0
+    aov_prev = round(rev_prev / len(paid_prev)) if paid_prev else 0
+
+    now_dt = datetime.fromtimestamp(now_ts)
+    today_start = now_dt.replace(hour=0, minute=0, second=0, microsecond=0)
+
+    # 1. Today: 8 x 3-hour buckets
+    today_series = []
+    for i in range(8):
+        b_start = (today_start + timedelta(hours=i * 3)).timestamp()
+        b_end = (today_start + timedelta(hours=(i + 1) * 3)).timestamp()
+        b_orders = [o for o in paid if b_start <= int(o.get("paid_at") or o.get("created_at") or 0) < b_end]
+        today_series.append({
+            "label": f"{i * 3:02d}h",
+            "amount": round(sum(int(o.get("amount_cents") or 0) for o in b_orders) / 100, 2),
+            "count": len(b_orders),
+        })
+
+    # 2. 7d and 30d daily buckets
+    def _daily_series(days):
+        out = []
+        for offset in range(days - 1, -1, -1):
+            d = today_start - timedelta(days=offset)
+            d_start = d.timestamp()
+            d_end = (d + timedelta(days=1)).timestamp()
+            d_orders = [o for o in paid if d_start <= int(o.get("paid_at") or o.get("created_at") or 0) < d_end]
+            out.append({
+                "label": d.strftime("%d/%m"),
+                "amount": round(sum(int(o.get("amount_cents") or 0) for o in d_orders) / 100, 2),
+                "count": len(d_orders),
+            })
+        return out
+
+    # 3. Category & product breakdown
+    prod_by_id = {p["id"]: p for p in products}
+    cat_totals = {}
+    prod_totals = {}
+    for o in paid:
+        pid = o.get("product_id")
+        p = prod_by_id.get(pid) or {}
+        cat = (p.get("category") or "Template").strip() or "Template"
+        amt = int(o.get("amount_cents") or 0)
+        cat_totals[cat] = cat_totals.get(cat, 0) + amt
+        entry = prod_totals.setdefault(pid, {
+            "id": pid,
+            "title": o.get("product_title") or p.get("title") or f"Produit #{pid}",
+            "category": cat,
+            "sales": 0,
+            "revenue_cents": 0,
+        })
+        entry["sales"] += 1
+        entry["revenue_cents"] += amt
+
+    # Fall back to catalog breakdown by category if no paid sales yet
+    if not cat_totals and products:
+        for p in products:
+            cat = (p.get("category") or "Template").strip() or "Template"
+            cat_totals[cat] = cat_totals.get(cat, 0) + 1
+        breakdown_mode = "catalog"
+    else:
+        breakdown_mode = "sales"
+
+    palette = ["#7c5cff", "#38bdf8", "#34d399", "#fbbf24", "#f472b6", "#fb7185"]
+    cat_sum = sum(cat_totals.values()) or 1
+    categories = []
+    for idx, (name, val) in enumerate(sorted(cat_totals.items(), key=lambda x: -x[1])[:6]):
+        categories.append({
+            "name": name,
+            "value": round(val / 100, 2) if breakdown_mode == "sales" else val,
+            "formatted": format_money(val, cur) if breakdown_mode == "sales" else f"{val} prod.",
+            "pct": round((val / cat_sum) * 100),
+            "color": palette[idx % len(palette)],
+        })
+
+    top_products = sorted(prod_totals.values(), key=lambda x: (-x["revenue_cents"], -x["sales"]))[:5]
+    for tp in top_products:
+        tp["revenue_formatted"] = format_money(tp["revenue_cents"], cur)
+
+    # 4. Actionable alerts
+    missing_file = sum(1 for p in products if p.get("published") and not p.get("file"))
+    pending_pay = sum(1 for o in orders if o.get("status") not in ("paid", "cancelled", "refunded"))
+    to_deliver = sum(1 for o in paid if int(o.get("downloads") or 0) == 0)
+    draft_count = sum(1 for p in products if not p.get("published"))
+    alerts = []
+    if pending_pay:
+        alerts.append({"level": "warn", "title": f"{pending_pay} paiement(s) en attente", "desc": "Commandes non encore réglées ou à vérifier.", "tab": "orders"})
+    if to_deliver:
+        alerts.append({"level": "info", "title": f"{to_deliver} commande(s) payée(s) à suivre", "desc": "Lien de téléchargement pas encore utilisé par le client.", "tab": "orders"})
+    if missing_file:
+        alerts.append({"level": "danger", "title": f"{missing_file} produit(s) publié(s) sans fichier", "desc": "Ajoute une archive ZIP livrable (équivalent stock manquant).", "tab": "products"})
+    if draft_count:
+        alerts.append({"level": "info", "title": f"{draft_count} produit(s) en brouillon", "desc": "Prêts à être publiés sur la boutique.", "tab": "products"})
+
+    return {
+        "aov_formatted": format_money(aov_cents, cur) if aov_cents else "0,00 €",
+        "revenue_delta": _pct_delta(rev_cur, rev_prev),
+        "orders_delta": _pct_delta(len(ord_cur), len(ord_prev)),
+        "clients_delta": _pct_delta(cli_cur, cli_prev),
+        "aov_delta": _pct_delta(aov_cur, aov_prev),
+        "series": {
+            "today": today_series,
+            "7d": _daily_series(7),
+            "30d": _daily_series(30),
+        },
+        "categories": categories,
+        "breakdown_mode": breakdown_mode,
+        "top_products": top_products,
+        "alerts": alerts,
+    }
+
+
 def _readiness_checks(products, settings):
     has_pw = bool(_admin_password())
     has_stripe = _stripe_ready()
@@ -1166,7 +1307,11 @@ def admin():
     jobs = _jobs_for_admin()
     settings = get_settings()
     stats = _admin_stats(products, orders, clients, cloned_sites, jobs)
+    analytics = _admin_analytics(products, orders, clients)
     readiness, readiness_score = _readiness_checks(products, settings)
+    from flask import session as _flask_session
+    admin_name = _flask_session.get("user_name") or _flask_session.get("username") or _admin_user()
+    admin_initials = "".join(p[0].upper() for p in str(admin_name).split()[:2]) or "AD"
     return render_template(
         "store_admin.html",
         products=products,
@@ -1175,6 +1320,8 @@ def admin():
         cloned_sites=cloned_sites,
         jobs=jobs,
         stats=stats,
+        analytics=analytics,
+        admin_identity={"name": admin_name, "initials": admin_initials, "has_session": bool(_flask_session.get("user_id"))},
         readiness=readiness,
         readiness_score=readiness_score,
         settings=settings,
