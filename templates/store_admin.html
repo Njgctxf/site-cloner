@@ -1397,6 +1397,68 @@
 
     <!-- ==================== TAB 5 : CLIENTS (CRM) ==================== -->
     <section class="tab-pane{% if active_tab == 'clients' %} on{% endif %}" id="tab-clients">
+      <!-- Comptes utilisateurs inscrits + sites clonés -->
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>Comptes utilisateurs &amp; sites clonés ({{ accounts|length }})</h2>
+            <span class="sub">Tous les comptes inscrits, leurs informations, l'accès mot de passe (réinitialisable) et les sites qu'ils ont clonés. Seul l'administrateur peut publier dans la boutique.</span>
+          </div>
+          <input id="accountSearch" class="ui-input" style="max-width:240px;padding:8px 12px" type="search" placeholder="Chercher un compte ou site…">
+        </div>
+
+        {% if accounts %}
+        <div class="table-wrap">
+          <table class="tbl" id="accountTable">
+            <thead>
+              <tr><th>Nom &amp; Identifiant</th><th>Email</th><th>Mot de passe</th><th>Sites clonés</th><th>Inscription</th></tr>
+            </thead>
+            <tbody>
+              {% for u in accounts %}
+              {% set sites_txt = u.sites|map(attribute='domain')|join(' ') %}
+              <tr data-acc-q="{{ (u.display_name ~ ' ' ~ u.username ~ ' ' ~ u.email ~ ' ' ~ sites_txt)|lower }}">
+                <td>
+                  <strong>{{ u.display_name }}</strong>
+                  <div style="font-size:.76rem;color:var(--dim)">@{{ u.username }}{% if u.company %} · {{ u.company }}{% endif %}</div>
+                </td>
+                <td>{{ u.email }}</td>
+                <td>
+                  <div style="font-size:.78rem;color:var(--dim);margin-bottom:4px">
+                    {% if u.has_password %}•••••••• <span style="opacity:.75">(hashé)</span>{% else %}Non défini{% endif %}
+                  </div>
+                  <form method="post" action="{{ url_for('store.admin_reset_user_password', uid=u.user_id) }}" style="display:flex;gap:6px;align-items:center">
+                    <input class="ui-input" name="new_password" type="text" minlength="6" required placeholder="Nouveau mdp…" style="max-width:125px;padding:4px 8px;font-size:.76rem">
+                    <button class="ui-btn ghost btn-xs" type="submit">Définir</button>
+                  </form>
+                </td>
+                <td>
+                  {% if u.sites %}
+                    <div style="display:flex;flex-direction:column;gap:4px">
+                      {% for s in u.sites %}
+                      <div style="font-size:.8rem">
+                        <a href="/preview/{{ s.id }}/" target="_blank" style="color:var(--eblue);font-weight:600;text-decoration:none">{{ s.domain }}</a>
+                        <span style="color:var(--dim);font-size:.74rem">({{ s.total_files }} fich.{% if s.date %} · {{ s.date }}{% endif %})</span>
+                      </div>
+                      {% endfor %}
+                    </div>
+                  {% else %}
+                    <span style="color:var(--dim);font-size:.8rem">Aucun site cloné</span>
+                  {% endif %}
+                </td>
+                <td style="white-space:nowrap;color:var(--dim);font-size:.8rem">
+                  <div>{{ u.created_at or '—' }}</div>
+                  {% if u.last_login_at %}<div style="font-size:.72rem">Dernière co : {{ u.last_login_at }}</div>{% endif %}
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <p style="margin:0;color:var(--dim);font-size:.88rem">Aucun compte utilisateur inscrit pour le moment.</p>
+        {% endif %}
+      </div>
+
       <div class="panel">
         <div class="panel-head">
           <div>
@@ -1831,6 +1893,7 @@ function bindFilter(inputId, selector, attr) {
 bindFilter('siteSearch', '#sitesGrid .site-card', 'data-site-q');
 bindFilter('prodSearch', '#prodTable tbody tr', 'data-prod-q');
 bindFilter('clientSearch', '#clientTable tbody tr', 'data-client-q');
+bindFilter('accountSearch', '#accountTable tbody tr', 'data-acc-q');
 
 // Copy download links & .env template
 document.querySelectorAll('[data-copy]').forEach(btn => {

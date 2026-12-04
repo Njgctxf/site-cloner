@@ -882,6 +882,52 @@ def _jobs_for_admin():
     return items[:40]
 
 
+def _admin_accounts(cloned_sites):
+    """Return all registered user accounts with their cloned sites (never exposing raw password hashes)."""
+    sites_by_user = {}
+    for s in cloned_sites or []:
+        uid = (s.get("user_id") or "").strip()
+        if uid:
+            sites_by_user.setdefault(uid, []).append({
+                "id": s.get("id"),
+                "domain": s.get("domain") or s.get("url") or s.get("id"),
+                "url": s.get("url") or "",
+                "date": s.get("date") or "",
+                "total_files": s.get("total_files") or 0,
+            })
+    try:
+        from security.database import get_connection
+        conn = get_connection()
+    except Exception:
+        return []
+    try:
+        rows = conn.execute(
+            "SELECT user_id, email, username, display_name, password_hash, company, role, is_active, created_at, last_login_at"
+            " FROM users ORDER BY created_at DESC"
+        ).fetchall()
+    except Exception:
+        return []
+    finally:
+        conn.close()
+    out = []
+    for r in rows:
+        uid = r["user_id"]
+        out.append({
+            "user_id": uid,
+            "email": r["email"],
+            "username": r["username"],
+            "display_name": r["display_name"] or r["username"],
+            "company": r["company"] or "",
+            "role": r["role"] or "user",
+            "is_active": bool(r["is_active"]),
+            "has_password": bool(r["password_hash"]),
+            "created_at": (r["created_at"] or "")[:16].replace("T", " "),
+            "last_login_at": (r["last_login_at"] or "")[:16].replace("T", " "),
+            "sites": sites_by_user.get(uid, []),
+        })
+    return out
+
+
 def _admin_stats(products, orders, clients, cloned_sites, jobs):
     paid = [o for o in orders if o.get("status") == "paid"]
     pending = [o for o in orders if o.get("status") != "paid"]
@@ -1305,6 +1351,7 @@ def admin():
     clients = _admin_clients()
     cloned_sites = _cloned_sites_for_admin(products)
     jobs = _jobs_for_admin()
+    accounts = _admin_accounts(cloned_sites)
     settings = get_settings()
     stats = _admin_stats(products, orders, clients, cloned_sites, jobs)
     analytics = _admin_analytics(products, orders, clients)
@@ -1317,6 +1364,7 @@ def admin():
         products=products,
         orders=orders,
         clients=clients,
+        accounts=accounts,
         cloned_sites=cloned_sites,
         jobs=jobs,
         stats=stats,
@@ -1647,6 +1695,31 @@ def admin_order_refresh(oid):
             (token, now + ttl * 86400, now, oid),
         )
     return redirect(url_for("store.admin", tab="orders", ok=f"Lien de la commande #{oid} prolongé (+{ttl}j, compteur remis à 0)."))
+
+
+@store_bp.route("/admin/users/<uid>/reset-password", methods=["POST"])
+@admin_required
+def admin_reset_user_password(uid):
+    new_pw = (request.form.get("new_password") or "").strip()
+    if len(new_pw) < 6:
+        return redirect(url_for("store.admin", tab="clients", err="Mot de passe trop court (6 caractères minimum)."))
+    try:
+        from werkzeug.security import generate_password_hash
+        from security.database import get_connection
+        conn = get_connection()
+        try:
+            cur = conn.execute(
+                "UPDATE users SET password_hash = ?, must_change_password = 0 WHERE user_id = ?",
+                (generate_password_hash(new_pw), uid),
+            )
+            conn.commit()
+            if cur.rowcount == 0:
+                return redirect(url_for("store.admin", tab="clients", err="Utilisateur introuvable."))
+        finally:
+            conn.close()
+    except Exception as e:
+        return redirect(url_for("store.admin", tab="clients", err=f"Erreur : {e}"))
+    return redirect(url_for("store.admin", tab="clients", ok="Mot de passe utilisateur réinitialisé."))
 
 
 @store_bp.route("/admin/clients", methods=["POST"])
