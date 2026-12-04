@@ -234,7 +234,7 @@ def launch(pw, extra):
             "--disable-extensions",
             "--disable-background-networking",
             "--disable-sync",
-            "--js-flags=--max-old-space-size=256",
+            "--js-flags=--max-old-space-size=384",
         ])
     args.extend(extra)
 

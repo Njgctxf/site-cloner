@@ -125,7 +125,8 @@ active_servers = {}  # site_id -> {"port": port, "httpd": server_instance, "thre
 _active_procs = {}  # job_id -> subprocess.Popen
 _manifest_lock = threading.RLock()
 _free_mb = free_memory_mb() or 4096
-_default_workers = 1 if _free_mb <= 1024 else min(6, max(2, _free_mb // 1200))
+_is_cloud = bool(os.environ.get("IS_CONTAINERIZED") or os.environ.get("RAILWAY_ENVIRONMENT") or os.environ.get("RENDER"))
+_default_workers = 1 if (_is_cloud or _free_mb <= 1024) else min(6, max(2, _free_mb // 1200))
 MAX_CONCURRENT_CLONES = max(1, min(6, int(os.environ.get("CLONER_MAX_CONCURRENT_JOBS") or _default_workers)))
 _clone_pool = ThreadPoolExecutor(max_workers=MAX_CONCURRENT_CLONES, thread_name_prefix="clone")
 if ONLINE:
