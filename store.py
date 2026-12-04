@@ -146,7 +146,7 @@ DEFAULT_SETTINGS = {
     "support_email": "",
     "footer_text": "Boutique indépendante · produits numériques livrés instantanément.",
     "maintenance": "0",
-    "downloads_enabled": "0",
+    "downloads_enabled": "1",
 }
 
 
