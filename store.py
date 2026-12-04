@@ -928,6 +928,62 @@ def _admin_accounts(cloned_sites):
     return out
 
 
+def _admin_user_detail(uid, cloned_sites, orders):
+    """Return full account info, cloned sites, and matching orders for one user_id."""
+    try:
+        from security.database import get_connection
+        conn = get_connection()
+    except Exception:
+        return None
+    try:
+        r = conn.execute(
+            "SELECT user_id, email, username, display_name, password_hash, bio, company, website,"
+            " role, is_active, created_at, last_login_at"
+            " FROM users WHERE user_id = ?",
+            (uid,),
+        ).fetchone()
+    finally:
+        conn.close()
+    if not r:
+        return None
+    user_sites = [
+        {
+            "id": s.get("id"),
+            "domain": s.get("domain") or s.get("url") or s.get("id"),
+            "title": s.get("title") or s.get("domain") or s.get("id"),
+            "url": s.get("url") or "",
+            "date": s.get("date") or "",
+            "total_pages": s.get("total_pages") or 0,
+            "total_files": s.get("total_files") or 0,
+            "total_size": s.get("total_size") or 0,
+            "has_cover": bool(s.get("has_cover")),
+        }
+        for s in (cloned_sites or [])
+        if (s.get("user_id") or "").strip() == uid
+    ]
+    email_low = (r["email"] or "").strip().lower()
+    user_orders = [o for o in (orders or []) if (o.get("email") or "").strip().lower() == email_low]
+    name = r["display_name"] or r["username"]
+    initials = "".join(p[0].upper() for p in str(name).split()[:2]) or "U"
+    return {
+        "user_id": uid,
+        "email": r["email"],
+        "username": r["username"],
+        "display_name": name,
+        "initials": initials,
+        "bio": r["bio"] or "",
+        "company": r["company"] or "",
+        "website": r["website"] or "",
+        "role": r["role"] or "user",
+        "is_active": bool(r["is_active"]),
+        "has_password": bool(r["password_hash"]),
+        "created_at": (r["created_at"] or "")[:16].replace("T", " "),
+        "last_login_at": (r["last_login_at"] or "")[:16].replace("T", " "),
+        "sites": user_sites,
+        "orders": user_orders,
+    }
+
+
 def _admin_stats(products, orders, clients, cloned_sites, jobs):
     paid = [o for o in orders if o.get("status") == "paid"]
     pending = [o for o in orders if o.get("status") != "paid"]
@@ -1697,12 +1753,36 @@ def admin_order_refresh(oid):
     return redirect(url_for("store.admin", tab="orders", ok=f"Lien de la commande #{oid} prolongé (+{ttl}j, compteur remis à 0)."))
 
 
+@store_bp.route("/admin/users/<uid>")
+@admin_required
+def admin_user_profile(uid):
+    products = _admin_products()
+    orders = _admin_orders()
+    cloned_sites = _cloned_sites_for_admin(products)
+    user_info = _admin_user_detail(uid, cloned_sites, orders)
+    if not user_info:
+        return redirect(url_for("store.admin", tab="clients", err="Client introuvable."))
+    return render_template(
+        "store_admin_user.html",
+        user_info=user_info,
+        settings=get_settings(),
+        currency=currency_default(),
+        ok=request.args.get("ok"),
+        err=request.args.get("err"),
+    )
+
+
 @store_bp.route("/admin/users/<uid>/reset-password", methods=["POST"])
 @admin_required
 def admin_reset_user_password(uid):
     new_pw = (request.form.get("new_password") or "").strip()
+    back = (
+        url_for("store.admin_user_profile", uid=uid)
+        if request.form.get("next") == "profile"
+        else url_for("store.admin", tab="clients")
+    )
     if len(new_pw) < 6:
-        return redirect(url_for("store.admin", tab="clients", err="Mot de passe trop court (6 caractères minimum)."))
+        return redirect(back + ("&" if "?" in back else "?") + "err=Mot+de+passe+trop+court+(6+caract%C3%A8res+minimum).")
     try:
         from werkzeug.security import generate_password_hash
         from security.database import get_connection
@@ -1718,8 +1798,8 @@ def admin_reset_user_password(uid):
         finally:
             conn.close()
     except Exception as e:
-        return redirect(url_for("store.admin", tab="clients", err=f"Erreur : {e}"))
-    return redirect(url_for("store.admin", tab="clients", ok="Mot de passe utilisateur réinitialisé."))
+        return redirect(back + ("&" if "?" in back else "?") + f"err={urllib.parse.quote(str(e))}")
+    return redirect(back + ("&" if "?" in back else "?") + "ok=Mot+de+passe+utilisateur+r%C3%A9initialis%C3%A9.")
 
 
 @store_bp.route("/admin/clients", methods=["POST"])

@@ -1,0 +1,204 @@
+{% extends "store_base.html" %}
+{% block title %}Client · {{ user_info.display_name }}{% endblock %}
+{% block head %}
+<style>
+  :root {
+    --eblue: #1414FF;
+    --eblue-hover: #0E0ED9;
+    --canvas: #F3F5FA;
+    --card-bg: #FFFFFF;
+    --card-border: #E6E9F2;
+    --ink: #0F172A;
+    --ink-muted: #64748B;
+  }
+  body { background: var(--canvas) !important; color: var(--ink) !important; }
+  .store-announce, .ui-nav, footer, .site-footer { display: none !important; }
+  .dash-shell {
+    display: grid;
+    grid-template-columns: 248px minmax(0, 1fr);
+    min-height: 100vh;
+  }
+  @media (max-width: 1020px) { .dash-shell { grid-template-columns: 1fr; } }
+  .dash-side {
+    position: sticky; top: 0; min-height: 100vh;
+    background: #09090B; padding: 24px 14px 20px;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  @media (max-width: 1020px) { .dash-side { position: static; min-height: auto; flex-direction: row; overflow-x: auto; } }
+  .dash-brand {
+    display: flex; align-items: center; gap: 10px;
+    padding: 4px 10px 18px; color: #fff; font-weight: 800; font-size: 1.05rem; text-decoration: none;
+  }
+  .dash-brand-dot { width: 10px; height: 10px; border-radius: 999px; background: var(--eblue); box-shadow: 0 0 14px var(--eblue); }
+  .dash-nav-btn {
+    display: flex; align-items: center; gap: 10px; padding: 11px 16px; border-radius: 999px;
+    color: rgba(255,255,255,.72); text-decoration: none; font-weight: 600; font-size: .87rem;
+  }
+  .dash-nav-btn:hover { background: rgba(255,255,255,.08); color: #fff; }
+  .dash-nav-btn.on { background: var(--eblue); color: #fff; box-shadow: 0 8px 20px -6px rgba(20,20,255,.65); }
+  .dash-main { padding: 22px clamp(16px, 2.5vw, 32px) 64px; display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+  .dash-topbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    background: var(--eblue); border-radius: 16px; padding: 12px 18px; color: #fff;
+    box-shadow: 0 12px 28px -12px rgba(20,20,255,.55);
+  }
+  .back-link { color: #fff; text-decoration: none; font-weight: 700; font-size: .88rem; display: inline-flex; align-items: center; gap: 6px; }
+  .panel {
+    background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 18px;
+    padding: 22px; box-shadow: 0 6px 24px rgba(15,23,42,.04);
+  }
+  .profile-hero { display: flex; align-items: center; justify-content: space-between; gap: 18px; flex-wrap: wrap; }
+  .profile-id { display: flex; align-items: center; gap: 16px; }
+  .avatar-lg {
+    width: 60px; height: 60px; border-radius: 16px; background: var(--eblue); color: #fff;
+    font-weight: 800; font-size: 1.3rem; display: inline-flex; align-items: center; justify-content: center;
+    box-shadow: 0 10px 24px -8px rgba(20,20,255,.55);
+  }
+  .meta-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-top: 18px;
+    padding-top: 18px; border-top: 1px solid #F1F5F9;
+  }
+  .meta-item span { display: block; font-size: .74rem; color: var(--ink-muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+  .meta-item strong { display: block; margin-top: 4px; font-size: .92rem; color: var(--ink); word-break: break-word; }
+  .sites-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 14px; margin-top: 14px; }
+  .site-card {
+    border: 1px solid var(--card-border); border-radius: 14px; padding: 14px;
+    background: #F8FAFC; display: flex; flex-direction: column; gap: 8px;
+  }
+  .site-card h3 { margin: 0; font-size: .95rem; color: var(--ink); word-break: break-all; }
+  .site-card .sub { font-size: .78rem; color: var(--ink-muted); }
+  .site-actions { display: flex; gap: 8px; margin-top: auto; padding-top: 6px; flex-wrap: wrap; }
+  .ui-btn.eblue { background: var(--eblue); color: #fff; border: 0; }
+  .ui-btn.eblue:hover { background: var(--eblue-hover); }
+  .ui-input { background: #fff !important; color: var(--ink) !important; border: 1px solid #CBD5E1 !important; }
+  .tbl { width: 100%; border-collapse: collapse; }
+  .tbl th { text-align: left; font-size: .76rem; color: var(--ink-muted); padding: 10px; border-bottom: 1px solid var(--card-border); }
+  .tbl td { padding: 10px; border-bottom: 1px solid #F1F5F9; font-size: .86rem; color: var(--ink); }
+  .notice { padding: 12px 16px; border-radius: 12px; font-size: .88rem; font-weight: 600; }
+  .notice.ok { background: #ECFDF5; color: #065F46; border: 1px solid #A7F3D0; }
+  .notice.err { background: #FEF2F2; color: #991B1B; border: 1px solid #FECACA; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="dash-shell">
+  <aside class="dash-side">
+    <a class="dash-brand" href="{{ url_for('store.admin') }}">
+      <span class="dash-brand-dot"></span>
+      <span>{{ settings.brand_name }}</span>
+    </a>
+    <a class="dash-nav-btn" href="{{ url_for('store.admin', tab='overview') }}">Tableau de bord</a>
+    <a class="dash-nav-btn" href="{{ url_for('store.admin', tab='sites') }}">Sites clonés</a>
+    <a class="dash-nav-btn" href="{{ url_for('store.admin', tab='products') }}">Produits</a>
+    <a class="dash-nav-btn" href="{{ url_for('store.admin', tab='orders') }}">Commandes</a>
+    <a class="dash-nav-btn on" href="{{ url_for('store.admin', tab='clients') }}">Clients</a>
+    <a class="dash-nav-btn" href="{{ url_for('store.admin', tab='settings') }}">Paramètres</a>
+  </aside>
+
+  <main class="dash-main">
+    <div class="dash-topbar">
+      <a class="back-link" href="{{ url_for('store.admin', tab='clients') }}">← Retour à la liste des clients</a>
+      <span style="font-size:.84rem;opacity:.9">Profil client · {{ user_info.sites|length }} site(s) cloné(s)</span>
+    </div>
+
+    {% if ok %}<div class="notice ok">{{ ok }}</div>{% endif %}
+    {% if err %}<div class="notice err">{{ err }}</div>{% endif %}
+
+    <!-- Carte profil & réinitialisation mot de passe -->
+    <div class="panel">
+      <div class="profile-hero">
+        <div class="profile-id">
+          <span class="avatar-lg">{{ user_info.initials }}</span>
+          <div>
+            <h1 style="margin:0;font-size:1.4rem">{{ user_info.display_name }}</h1>
+            <div style="color:var(--ink-muted);font-size:.88rem">@{{ user_info.username }} · {{ user_info.email }}</div>
+          </div>
+        </div>
+        <form method="post" action="{{ url_for('store.admin_reset_user_password', uid=user_info.user_id) }}" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <input type="hidden" name="next" value="profile">
+          <input class="ui-input" name="new_password" type="text" minlength="6" required placeholder="Nouveau mot de passe…" style="padding:8px 12px;max-width:200px">
+          <button class="ui-btn eblue btn-xs" type="submit">Définir le mot de passe</button>
+        </form>
+      </div>
+
+      <div class="meta-grid">
+        <div class="meta-item"><span>Email</span><strong>{{ user_info.email }}</strong></div>
+        <div class="meta-item"><span>Mot de passe</span><strong>{% if user_info.has_password %}•••••••• (hashé sécurisé){% else %}Non défini{% endif %}</strong></div>
+        <div class="meta-item"><span>Entreprise</span><strong>{{ user_info.company or '—' }}</strong></div>
+        <div class="meta-item"><span>Site web</span><strong>{{ user_info.website or '—' }}</strong></div>
+        <div class="meta-item"><span>Inscription</span><strong>{{ user_info.created_at or '—' }}</strong></div>
+        <div class="meta-item"><span>Dernière connexion</span><strong>{{ user_info.last_login_at or '—' }}</strong></div>
+      </div>
+      {% if user_info.bio %}
+      <div style="margin-top:14px;padding-top:14px;border-top:1px solid #F1F5F9;font-size:.86rem;color:var(--ink-muted)">{{ user_info.bio }}</div>
+      {% endif %}
+    </div>
+
+    <!-- Tous les sites clonés par ce client (sans limite, avec recherche) -->
+    <div class="panel">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+        <div>
+          <h2 style="margin:0;font-size:1.1rem">Sites clonés par {{ user_info.display_name }} ({{ user_info.sites|length }})</h2>
+          <span style="font-size:.82rem;color:var(--ink-muted)">Liste complète avec recherche instantanée.</span>
+        </div>
+        <input id="userSiteSearch" class="ui-input" type="search" placeholder="Filtrer ses sites…" style="max-width:240px;padding:8px 12px">
+      </div>
+
+      {% if user_info.sites %}
+      <div class="sites-grid" id="userSitesGrid">
+        {% for s in user_info.sites %}
+        <div class="site-card" data-site-q="{{ (s.domain ~ ' ' ~ s.url ~ ' ' ~ s.title)|lower }}">
+          <h3>{{ s.domain }}</h3>
+          <div class="sub">{{ s.url or s.id }}</div>
+          <div class="sub">{{ s.total_pages }} page(s) · {{ s.total_files }} fichier(s){% if s.date %} · {{ s.date }}{% endif %}</div>
+          <div class="site-actions">
+            <a class="ui-btn eblue btn-xs" href="/preview/{{ s.id }}/" target="_blank">Aperçu ↗</a>
+            <a class="ui-btn ghost btn-xs" href="/__sc/studio/{{ s.id }}" target="_blank" style="border:1px solid var(--card-border);color:var(--ink)">Studio</a>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p style="margin:14px 0 0;color:var(--ink-muted);font-size:.88rem">Ce client n'a encore cloné aucun site.</p>
+      {% endif %}
+    </div>
+
+    <!-- Commandes liées à son email -->
+    <div class="panel">
+      <h2 style="margin:0 0 12px;font-size:1.05rem">Commandes boutique ({{ user_info.orders|length }})</h2>
+      {% if user_info.orders %}
+      <div style="overflow-x:auto">
+        <table class="tbl">
+          <thead><tr><th>Numéro</th><th>Produit</th><th>Montant</th><th>Statut</th><th>Date</th></tr></thead>
+          <tbody>
+            {% for o in user_info.orders %}
+            <tr>
+              <td><strong>#{{ o.id }}</strong></td>
+              <td>{{ o.product_title or ('#' ~ o.product_id) }}</td>
+              <td><strong>{{ money(o.amount_cents, o.currency) }}</strong></td>
+              <td>{{ 'Payée' if o.status == 'paid' else 'En attente' }}</td>
+              <td style="color:var(--ink-muted)">{{ o.created_at|datetimeformat }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <p style="margin:0;color:var(--ink-muted);font-size:.86rem">Aucune commande enregistrée pour {{ user_info.email }}.</p>
+      {% endif %}
+    </div>
+  </main>
+</div>
+
+<script>
+const sInput = document.getElementById('userSiteSearch');
+if (sInput) {
+  sInput.addEventListener('input', () => {
+    const q = sInput.value.trim().toLowerCase();
+    document.querySelectorAll('#userSitesGrid .site-card').forEach(el => {
+      el.style.display = !q || (el.dataset.siteQ || '').includes(q) ? '' : 'none';
+    });
+  });
+}
+</script>
+{% endblock %}

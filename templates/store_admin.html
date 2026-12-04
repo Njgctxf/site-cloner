@@ -1418,8 +1418,10 @@
               {% set sites_txt = u.sites|map(attribute='domain')|join(' ') %}
               <tr data-acc-q="{{ (u.display_name ~ ' ' ~ u.username ~ ' ' ~ u.email ~ ' ' ~ sites_txt)|lower }}">
                 <td>
-                  <strong>{{ u.display_name }}</strong>
-                  <div style="font-size:.76rem;color:var(--dim)">@{{ u.username }}{% if u.company %} · {{ u.company }}{% endif %}</div>
+                  <a href="{{ url_for('store.admin_user_profile', uid=u.user_id) }}" style="color:inherit;text-decoration:none">
+                    <strong style="color:var(--eblue)">{{ u.display_name }}</strong>
+                    <div style="font-size:.76rem;color:var(--dim)">@{{ u.username }}{% if u.company %} · {{ u.company }}{% endif %}</div>
+                  </a>
                 </td>
                 <td>{{ u.email }}</td>
                 <td>
@@ -1434,12 +1436,15 @@
                 <td>
                   {% if u.sites %}
                     <div style="display:flex;flex-direction:column;gap:4px">
-                      {% for s in u.sites %}
+                      {% for s in u.sites[:2] %}
                       <div style="font-size:.8rem">
                         <a href="/preview/{{ s.id }}/" target="_blank" style="color:var(--eblue);font-weight:600;text-decoration:none">{{ s.domain }}</a>
-                        <span style="color:var(--dim);font-size:.74rem">({{ s.total_files }} fich.{% if s.date %} · {{ s.date }}{% endif %})</span>
+                        <span style="color:var(--dim);font-size:.74rem">({{ s.total_files }} fich.)</span>
                       </div>
                       {% endfor %}
+                      {% if u.sites|length > 2 %}
+                      <a href="{{ url_for('store.admin_user_profile', uid=u.user_id) }}" style="font-size:.76rem;color:var(--eblue);font-weight:700;text-decoration:none">+ {{ u.sites|length - 2 }} autre(s) · Voir les {{ u.sites|length }} →</a>
+                      {% endif %}
                     </div>
                   {% else %}
                     <span style="color:var(--dim);font-size:.8rem">Aucun site cloné</span>
@@ -1447,7 +1452,7 @@
                 </td>
                 <td style="white-space:nowrap;color:var(--dim);font-size:.8rem">
                   <div>{{ u.created_at or '—' }}</div>
-                  {% if u.last_login_at %}<div style="font-size:.72rem">Dernière co : {{ u.last_login_at }}</div>{% endif %}
+                  <a class="ui-btn ghost btn-xs" href="{{ url_for('store.admin_user_profile', uid=u.user_id) }}" style="margin-top:4px">Voir profil →</a>
                 </td>
               </tr>
               {% endfor %}
