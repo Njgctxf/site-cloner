@@ -526,109 +526,142 @@
     line-height: 1.6;
   }
 
-  /* ===== SITECLONER NATIVE THEME (Dark Cosmos + Glassmorphism + --accent/--accent-2) ===== */
+  /* ===== ADMIN CRÉATIF THEME (Noir / Blanc / Bleu électrique #1414FF) ===== */
+  :root {
+    --eblue: #1414FF;
+    --eblue-hover: #0E0ED9;
+    --eblue-soft: rgba(20, 20, 255, .10);
+    --canvas: #F3F5FA;
+    --card-bg: #FFFFFF;
+    --card-border: #E6E9F2;
+    --ink: #0F172A;
+    --ink-muted: #64748B;
+  }
+  body {
+    background: var(--canvas) !important;
+    color: var(--ink) !important;
+  }
+  .store-announce, .ui-nav, footer, .site-footer { display: none !important; }
   .dash-shell {
-    max-width: 1440px;
-    margin: 0 auto;
-    padding: 20px clamp(14px, 2.5vw, 28px) 72px;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    min-height: 100vh;
     grid-template-columns: 248px minmax(0, 1fr);
-    gap: 20px;
-    align-items: start;
+    gap: 0;
+    align-items: stretch;
   }
   .dash-side {
     position: sticky;
-    top: 76px;
-    border-radius: 18px;
-    border: 1px solid rgba(255,255,255,.09);
-    background: linear-gradient(180deg, rgba(13,20,44,.86), rgba(7,11,28,.95));
-    backdrop-filter: blur(16px);
-    padding: 18px 12px;
-    gap: 5px;
+    top: 0;
+    min-height: 100vh;
+    border-radius: 0;
+    border: 0;
+    background: #09090B;
+    padding: 24px 14px 20px;
+    gap: 6px;
   }
   .dash-brand {
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 4px 10px 14px;
+    padding: 4px 10px 18px;
     color: #fff;
     font-weight: 800;
-    font-size: 1.02rem;
+    font-size: 1.05rem;
     letter-spacing: -.02em;
     text-decoration: none;
   }
   .dash-brand-dot {
     width: 10px; height: 10px; border-radius: 999px;
-    background: linear-gradient(135deg, var(--accent), var(--accent-2));
-    box-shadow: 0 0 14px var(--accent);
+    background: var(--eblue);
+    box-shadow: 0 0 14px var(--eblue);
   }
   .dash-nav-btn {
-    color: var(--muted);
+    color: rgba(255,255,255,.72);
     border-radius: 999px;
-    padding: 10px 14px;
+    padding: 11px 16px;
     font-weight: 600;
   }
-  .dash-nav-btn:hover { background: rgba(255,255,255,.05); color: #fff; }
+  .dash-nav-btn:hover { background: rgba(255,255,255,.08); color: #fff; }
   .dash-nav-btn.on {
-    background: linear-gradient(135deg, var(--accent), var(--accent-2));
-    border-color: transparent;
+    background: var(--eblue);
+    border-color: var(--eblue);
     color: #fff;
-    box-shadow: 0 10px 24px -10px color-mix(in srgb, var(--accent) 75%, transparent);
+    box-shadow: 0 8px 20px -6px rgba(20,20,255,.65);
   }
   .dash-nav-btn.on svg { color: #fff; }
-  .dash-side-foot { margin-top: auto; padding-top: 12px; }
+  .dash-side-foot { margin-top: auto; padding-top: 14px; }
   .btn-logout-blue {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 8px;
     width: 100%;
-    padding: 10px 14px;
+    padding: 11px 16px;
     border-radius: 12px;
-    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    background: var(--eblue);
     color: #fff !important;
     font-weight: 700;
-    font-size: .84rem;
+    font-size: .85rem;
     text-decoration: none;
     border: 0;
     cursor: pointer;
-    box-shadow: 0 10px 24px -10px color-mix(in srgb, var(--accent) 70%, transparent);
+    box-shadow: 0 8px 20px -8px rgba(20,20,255,.7);
   }
-  .btn-logout-blue:hover { filter: brightness(1.08); }
+  .btn-logout-blue:hover { background: var(--eblue-hover); }
 
-  .dash-main { gap: 18px; }
-  /* SiteCloner Glass Topbar */
+  .dash-main {
+    padding: 20px clamp(16px, 2.5vw, 30px) 60px;
+    background: var(--canvas);
+    gap: 18px;
+  }
+  /* Electric Blue Topbar */
   .dash-topbar {
-    background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 22%, rgba(13,20,44,.9)), color-mix(in srgb, var(--accent-2) 22%, rgba(13,20,44,.9)));
-    border: 1px solid rgba(255,255,255,.11);
+    background: var(--eblue);
+    border: 0;
     border-radius: 16px;
-    padding: 10px 16px;
-    backdrop-filter: blur(14px);
-    box-shadow: 0 16px 36px -18px rgba(0,0,0,.65);
+    padding: 10px 18px;
+    box-shadow: 0 12px 28px -12px rgba(20,20,255,.55);
   }
   .topbar-search input {
-    background: rgba(5,9,24,.65);
-    border: 1px solid rgba(255,255,255,.14);
+    background: rgba(255,255,255,.12);
+    border: 1px solid rgba(255,255,255,.35);
     border-radius: 999px;
     color: #fff;
   }
-  .topbar-search input::placeholder { color: var(--muted); }
-  .topbar-search svg { color: var(--muted); }
+  .topbar-search input::placeholder { color: rgba(255,255,255,.78); }
+  .topbar-search svg { color: rgba(255,255,255,.88); }
   .icon-btn, .profile-btn {
-    background: rgba(255,255,255,.07);
-    border-color: rgba(255,255,255,.14);
+    background: rgba(255,255,255,.12);
+    border-color: rgba(255,255,255,.22);
     color: #fff;
   }
-  .icon-btn:hover, .profile-btn:hover { background: rgba(255,255,255,.14); }
-  .profile-avatar {
-    background: linear-gradient(135deg, var(--accent), var(--accent-2));
-    color: #fff;
-    border-radius: 999px;
-  }
+  .icon-btn:hover, .profile-btn:hover { background: rgba(255,255,255,.22); }
+  .profile-avatar { background: #fff; color: var(--eblue); border-radius: 999px; }
   .pop-menu {
-    background: #0a1026;
-    border: 1px solid rgba(255,255,255,.12);
+    background: #fff;
+    border: 1px solid var(--card-border);
+    color: var(--ink);
+    box-shadow: 0 18px 48px rgba(15,23,42,.16);
+  }
+  .pop-menu strong { color: var(--ink) !important; }
+  .pop-link { color: var(--ink-muted); }
+  .pop-link:hover { background: #F1F5F9; color: var(--ink); }
+
+  .dash-header h1 { color: var(--ink); font-weight: 800; }
+  .dash-header p { color: var(--ink-muted); }
+  .dash-main .ui-btn.ghost {
+    background: #fff;
+    color: var(--ink);
+    border: 1px solid var(--card-border);
+  }
+  .dash-main .ui-btn.ghost:hover { background: #EEF2FF; border-color: #C7D2FE; color: var(--eblue); }
+  .dash-main .ui-btn.primary {
+    background: var(--eblue);
+    border-color: var(--eblue);
     color: #fff;
-    box-shadow: 0 20px 60px rgba(0,0,0,.75);
+    box-shadow: 0 8px 20px -8px rgba(20,20,255,.6);
   }
 
   /* Overview Asymmetric Layout (Left 66% / Right 34%) */
@@ -645,62 +678,98 @@
   .kpi-grid.kpi-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   @media (max-width: 780px) { .kpi-grid.kpi-3 { grid-template-columns: 1fr; } }
   .kpi-card {
-    background: linear-gradient(180deg, rgba(16,24,52,.78), rgba(8,13,30,.92));
-    border: 1px solid rgba(255,255,255,.09);
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
     border-radius: 18px;
+    box-shadow: 0 6px 24px rgba(15,23,42,.04);
     padding: 18px 20px;
   }
+  .kpi-label { color: var(--ink-muted); font-size: .78rem; text-transform: none; letter-spacing: 0; font-weight: 600; }
+  .kpi-val { color: var(--ink); font-size: 1.65rem; }
+  .kpi-sub { color: var(--ink-muted); font-size: .76rem; }
+  .kpi-delta.up { background: rgba(16,185,129,.12); color: #059669; }
+  .kpi-delta.down { background: rgba(239,68,68,.12); color: #DC2626; }
   .kpi-card.kpi-featured {
-    background: linear-gradient(135deg, var(--accent), var(--accent-2));
-    border-color: transparent;
-    box-shadow: 0 18px 40px -14px color-mix(in srgb, var(--accent) 70%, transparent);
+    background: var(--eblue);
+    border-color: var(--eblue);
+    box-shadow: 0 14px 32px -10px rgba(20,20,255,.55);
   }
   .kpi-card.kpi-featured .kpi-label,
   .kpi-card.kpi-featured .kpi-val,
   .kpi-card.kpi-featured .kpi-sub { color: #fff; }
-  .kpi-card.kpi-featured .kpi-sub { opacity: .88; }
-  .kpi-card.kpi-featured .kpi-delta { background: rgba(255,255,255,.22); color: #fff; }
+  .kpi-card.kpi-featured .kpi-sub { opacity: .82; }
+  .kpi-card.kpi-featured .kpi-delta { background: rgba(255,255,255,.2); color: #fff; }
+
+  /* White Panels */
+  .panel {
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    border-radius: 18px;
+    box-shadow: 0 6px 24px rgba(15,23,42,.04);
+    color: var(--ink);
+  }
+  .panel-head h2 { color: var(--ink); font-weight: 800; }
+  .panel-head .sub { color: var(--ink-muted); }
+  .period-tabs { background: #F1F5F9; border-color: #E2E8F0; }
+  .period-btn { color: var(--ink-muted); }
+  .period-btn.on { background: var(--eblue); color: #fff; }
 
   /* Week Calendar Strip */
   .cal-strip { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; text-align: center; }
   .cal-day { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 4px; border-radius: 12px; }
-  .cal-dow { font-size: .74rem; font-weight: 600; color: var(--dim); }
+  .cal-dow { font-size: .74rem; font-weight: 600; color: var(--ink-muted); }
   .cal-num {
     width: 34px; height: 34px; border-radius: 999px;
     display: inline-flex; align-items: center; justify-content: center;
-    font-weight: 700; font-size: .92rem; color: #fff;
+    font-weight: 700; font-size: .92rem; color: var(--ink);
   }
-  .cal-day.today .cal-dow { color: var(--accent); }
+  .cal-day.today .cal-dow { color: var(--eblue); }
   .cal-day.today .cal-num {
-    background: linear-gradient(135deg, var(--accent), var(--accent-2));
-    color: #fff;
-    box-shadow: 0 8px 20px -6px color-mix(in srgb, var(--accent) 75%, transparent);
+    background: var(--eblue); color: #fff;
+    box-shadow: 0 6px 16px -4px rgba(20,20,255,.55);
   }
 
   /* Horizontal Progress Bars (Top Products) */
   .bar-list { display: flex; flex-direction: column; gap: 13px; }
   .bar-row { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: center; font-size: .84rem; }
-  .bar-track { grid-column: 1 / -1; height: 8px; border-radius: 999px; background: rgba(255,255,255,.08); overflow: hidden; }
-  .bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+  .bar-track { grid-column: 1 / -1; height: 8px; border-radius: 999px; background: #E6EAF5; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 999px; background: var(--eblue); }
 
-  /* Optional Light Mode Toggle (Sun button) */
-  body.dash-light {
-    background: #F3F5FA !important;
-    color: #0F172A !important;
+  /* Tables & Form Controls on Light Canvas */
+  .tbl th { color: var(--ink-muted); border-bottom: 1px solid var(--card-border); }
+  .tbl td { color: var(--ink); border-bottom: 1px solid #F1F5F9; }
+  .tbl tr:hover td { background: #F8FAFC; }
+  .alert-item { background: #F8FAFC; border-color: var(--card-border); }
+  .alert-item strong { color: var(--ink); }
+  .alert-item p { color: var(--ink-muted); }
+  .check-item { background: #F8FAFC; border-color: var(--card-border); }
+  .check-item strong { color: var(--ink); }
+  .check-item p { color: var(--ink-muted); }
+  .ui-input, .ui-select, textarea.ui-input {
+    background: #fff !important;
+    color: var(--ink) !important;
+    border: 1px solid #CBD5E1 !important;
   }
-  body.dash-light .panel,
-  body.dash-light .kpi-card:not(.kpi-featured) {
-    background: #FFFFFF;
-    border-color: #E2E8F0;
-    color: #0F172A;
+  .modal-card { background: #fff; color: var(--ink); border-color: var(--card-border); }
+  .modal-head h3 { color: var(--ink); }
+  .close-x { background: #F1F5F9; color: var(--ink); border-color: #E2E8F0; }
+
+  /* Optional Dark Mode Toggle (Sun/Moon button) */
+  body.dash-dark {
+    --canvas: #060916;
+    --card-bg: #0D1326;
+    --card-border: rgba(255,255,255,.09);
+    --ink: #F8FAFC;
+    --ink-muted: #94A3B8;
   }
-  body.dash-light .dash-header h1,
-  body.dash-light .panel-head h2,
-  body.dash-light .kpi-card:not(.kpi-featured) .kpi-val,
-  body.dash-light .cal-num,
-  body.dash-light .tbl td { color: #0F172A; }
-  body.dash-light .cal-day.today .cal-num { color: #fff; }
-  body.dash-light .bar-track { background: #E2E8F0; }
+  body.dash-dark .dash-main .ui-btn.ghost { background: rgba(255,255,255,.05); color: #fff; }
+  body.dash-dark .tbl tr:hover td { background: rgba(255,255,255,.03); }
+  body.dash-dark .tbl td { border-bottom-color: rgba(255,255,255,.06); }
+  body.dash-dark .alert-item, body.dash-dark .check-item { background: rgba(255,255,255,.03); }
+  body.dash-dark .bar-track { background: rgba(255,255,255,.1); }
+  body.dash-dark .period-tabs { background: rgba(255,255,255,.06); border-color: rgba(255,255,255,.1); }
+  body.dash-dark .pop-menu, body.dash-dark .modal-card { background: #0D1326; }
+  body.dash-dark .ui-input, body.dash-dark .ui-select { background: #070B19 !important; border-color: rgba(255,255,255,.14) !important; }
 </style>
 {% endblock %}
 
@@ -988,7 +1057,7 @@
               {% set pct = ((tp.revenue_cents / max_rev) * 100)|round|int %}
               <div class="bar-row">
                 <span style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ tp.title }}</span>
-                <strong style="color:var(--accent)">{{ tp.revenue_formatted }}</strong>
+                <strong style="color:var(--eblue)">{{ tp.revenue_formatted }}</strong>
                 <div class="bar-track"><div class="bar-fill" style="width:{{ pct }}%"></div></div>
               </div>
               {% endfor %}
@@ -1042,7 +1111,7 @@
               </div>
               <button type="button" class="ui-btn ghost btn-xs" onclick="switchTab('settings')">Paramètres →</button>
             </div>
-            <div class="progress-bar"><div class="progress-fill" style="width:{{ readiness_score }}%;background:linear-gradient(90deg,var(--accent),var(--accent-2))"></div></div>
+            <div class="progress-bar"><div class="progress-fill" style="width:{{ readiness_score }}%;background:var(--eblue)"></div></div>
           </div>
         </div>
       </div>
@@ -1841,12 +1910,12 @@ if (globalSearch) {
   });
 }
 
-// Theme toggle (SiteCloner dark default / optional light mode)
+// Theme toggle (Admin Créatif light / dark)
 const themeBtn = document.getElementById('themeToggle');
-if (localStorage.getItem('sc_admin_light') === '1') document.body.classList.add('dash-light');
+if (localStorage.getItem('sc_admin_dark') === '1') document.body.classList.add('dash-dark');
 themeBtn?.addEventListener('click', () => {
-  document.body.classList.toggle('dash-light');
-  localStorage.setItem('sc_admin_light', document.body.classList.contains('dash-light') ? '1' : '0');
+  document.body.classList.toggle('dash-dark');
+  localStorage.setItem('sc_admin_dark', document.body.classList.contains('dash-dark') ? '1' : '0');
 });
 
 // Dynamic current week calendar strip
@@ -1918,17 +1987,17 @@ function renderSalesChart(period) {
     if (i % labelEvery === 0 || i === pts.length - 1) {
       labels += `<text x="${p.x.toFixed(1)}" y="${H - 8}" text-anchor="middle" fill="#64748b" font-size="10">${p.label}</text>`;
     }
-    dots += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.2" fill="#60a5fa" opacity="0.01"><title>${p.label} : ${p.amount} € (${p.count} cmd)</title></circle>`;
+    dots += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.2" fill="#1414FF" opacity="0.01"><title>${p.label} : ${p.amount} € (${p.count} cmd)</title></circle>`;
   });
 
   let callout = '';
   if (peak && (peak.amount || 0) > 0) {
     const bx = Math.min(W - 70, Math.max(padL + 36, peak.x));
     const by = Math.max(16, peak.y - 16);
-    callout = `<g><rect x="${(bx - 30).toFixed(1)}" y="${(by - 11).toFixed(1)}" width="60" height="20" rx="10" fill="#0d142c" stroke="rgba(96,165,250,0.45)"/><text x="${bx.toFixed(1)}" y="${(by + 3).toFixed(1)}" text-anchor="middle" fill="#ffffff" font-size="10" font-weight="700">${peak.amount}€</text></g>`;
+    callout = `<g><rect x="${(bx - 30).toFixed(1)}" y="${(by - 11).toFixed(1)}" width="60" height="20" rx="10" fill="#ffffff" stroke="#E2E8F0"/><text x="${bx.toFixed(1)}" y="${(by + 3).toFixed(1)}" text-anchor="middle" fill="#0F172A" font-size="10" font-weight="700">${peak.amount}€</text></g>`;
   }
 
-  svg.innerHTML = `<defs><linearGradient id="acAreaGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#7c5cff" stop-opacity="0.62"/><stop offset="100%" stop-color="#60a5fa" stop-opacity="0.02"/></linearGradient><linearGradient id="acLineGrad" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#60a5fa"/><stop offset="100%" stop-color="#7c5cff"/></linearGradient></defs>${grid}<path d="${areaD}" fill="url(#acAreaGrad)"/><path d="${lineD}" fill="none" stroke="url(#acLineGrad)" stroke-width="2.6" stroke-linecap="round"/>${dots}${callout}${labels}`;
+  svg.innerHTML = `<defs><linearGradient id="acAreaGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#1414FF" stop-opacity="0.72"/><stop offset="100%" stop-color="#1414FF" stop-opacity="0.03"/></linearGradient></defs>${grid}<path d="${areaD}" fill="url(#acAreaGrad)"/><path d="${lineD}" fill="none" stroke="#1414FF" stroke-width="2.6" stroke-linecap="round"/>${dots}${callout}${labels}`;
 }
 document.querySelectorAll('.period-btn').forEach(btn => {
   btn.addEventListener('click', () => {
@@ -1939,13 +2008,13 @@ document.querySelectorAll('.period-btn').forEach(btn => {
 });
 renderSalesChart('7d');
 
-// Thick Category Donut SVG with centered total (SiteCloner palette)
+// Thick Category Donut SVG with centered total (Admin Créatif palette)
 (function renderCatDonut() {
   const svg = document.getElementById('catDonutSvg');
   if (!svg) return;
   const cats = {{ analytics.categories|tojson }};
   if (!cats.length) return;
-  const acColors = ['#60a5fa', '#7c5cff', '#34d399', '#fbbf24', '#f472b6', '#22d3ee'];
+  const acColors = ['#1414FF', '#09090B', '#CBD5E1', '#818CF8', '#38BDF8', '#34D399'];
   const r = 46, cx = 65, cy = 65, C = 2 * Math.PI * r;
   let offset = 0;
   let segs = '';
