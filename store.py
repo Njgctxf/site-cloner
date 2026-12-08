@@ -231,6 +231,20 @@ def init_store(app, data_dir=None, get_sites=None, get_jobs=None, get_active_ser
     app.jinja_env.filters["datetimeformat"] = _datetimeformat
     with app.app_context():
         _init_db()
+        if not data_dir and not app.config.get("TESTING"):
+            seed_dir = Path(app.root_path) / "seed_store"
+            seed_db = seed_dir / "store.db"
+            if seed_db.is_file():
+                try:
+                    with closing(_connect()) as conn:
+                        cnt = conn.execute("SELECT COUNT(*) FROM products").fetchone()[0]
+                    if cnt == 0:
+                        shutil.copy2(seed_db, base / "store.db")
+                        seed_media = seed_dir / "media"
+                        if seed_media.is_dir():
+                            shutil.copytree(seed_media, base / "media", dirs_exist_ok=True)
+                except Exception as exc:
+                    print(f"[store] seed copy skipped: {exc}")
 
 
 # ---------------------------------------------------------------- utilities
