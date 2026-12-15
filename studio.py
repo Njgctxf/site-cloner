@@ -616,13 +616,21 @@ def thumb(site_id, pid):
 
 @bp.route("/__sc/studio/<site_id>/cover.jpg")
 def cover(site_id):
-    """Preview of the site for the dashboard cards: the home page thumbnail, else the shallowest page that has one."""
+    """Fast site thumbnail lookup without scanning all HTML pages."""
     site_dir = _site(site_id)
+    direct = site_dir / "cover.jpg"
+    if direct.is_file():
+        return send_file(str(direct), mimetype="image/jpeg", conditional=True, max_age=3600)
     tdir = site_dir / "_studio" / "thumbs"
-    f = next((tdir / f"{p['id']}.jpg" for p in _pages(site_dir) if p["thumb"]), None) if tdir.is_dir() else None
-    if not f:
-        abort(404)
-    return send_file(str(f), mimetype="image/jpeg", max_age=0)
+    if tdir.is_dir():
+        for name in ("index.jpg", "home.jpg"):
+            cand = tdir / name
+            if cand.is_file():
+                return send_file(str(cand), mimetype="image/jpeg", conditional=True, max_age=3600)
+        first = next(sorted(tdir.glob("*.jpg")).__iter__(), None)
+        if first and first.is_file():
+            return send_file(str(first), mimetype="image/jpeg", conditional=True, max_age=3600)
+    abort(404)
 
 
 @bp.route("/__sc/api/studio/<site_id>/design")
