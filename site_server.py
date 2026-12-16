@@ -571,6 +571,9 @@ class _Handler(BaseHTTPRequestHandler):
         else:
             self.send_header("Cache-Control", "public, max-age=31536000, immutable")
         self.send_header("Cross-Origin-Resource-Policy", "cross-origin")
+        if "text/html" in ctype or "javascript" in ctype:
+            self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+            self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
         length = end - start + 1
         if status == 206:
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")

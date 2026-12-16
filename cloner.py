@@ -45,6 +45,7 @@ PAGE_SKIP_EXT = {
     ".pdf", ".zip", ".rar", ".gz", ".exe", ".dmg", ".mp4", ".webm", ".mp3", ".wav", ".ogg", ".png", ".jpg",
     ".jpeg", ".gif", ".webp", ".avif", ".svg", ".ico", ".css", ".js", ".mjs", ".json", ".xml", ".txt",
     ".woff", ".woff2", ".ttf", ".otf", ".glb", ".gltf", ".drc", ".ktx2", ".wasm", ".bin", ".hdr", ".exr",
+    ".packed", ".atlas", ".skel", ".pvr", ".dds",
 }
 
 TEXT_EXT = {".html", ".htm", ".css", ".js", ".mjs", ".json", ".svg", ".xml", ".txt", ".webmanifest", ".map"}
@@ -52,7 +53,7 @@ TEXT_TYPES = ("text/", "application/javascript", "application/x-javascript", "ap
               "application/xml", "image/svg+xml", "application/manifest+json", "application/ld+json")
 
 DEEP_SCAN_RE = re.compile(
-    r"""["'`]([^"'`\s\\<>(){}]{1,300}?\.(?:glb|gltf|drc|ktx2|exr|hdr|wasm|riv|basis|bin|dat|buf|fnt|font|icon|obj|fbx|usdz|mp3|m4a|mp4|webm|ogg|wav|"""
+    r"""["'`]([^"'`\s\\<>(){}]{1,300}?\.(?:glb|gltf|drc|ktx2|exr|hdr|packed|atlas|skel|pvr|dds|wasm|riv|basis|bin|dat|buf|fnt|font|icon|obj|fbx|usdz|mp3|m4a|mp4|webm|ogg|wav|"""
     r"""woff2?|ttf|otf|png|jpe?g|webp|avif|gif|svg|json|css|mjs|js|ico))(?:\?[^"'`\s\\<>]*)?["'`]""",
     re.I)
 
@@ -840,8 +841,12 @@ class Cloner:
                 new = sc_inline.sub(_keep_inline, new)
                 new = noscript_iframe.sub("", new)
                 new = link_blocked.sub("", new)
-                new = re.sub(r"\s+integrity=(\"[^\"]*\"|'[^']*')", "", new, flags=re.I)
-                new = re.sub(r"\s+crossorigin(=(\"[^\"]*\"|'[^']*'))?", "", new, flags=re.I)
+                def _strip_tag_attrs(m):
+                    tag = m.group(0)
+                    tag = re.sub(r"\s+integrity=(\"[^\"]*\"|'[^']*')", "", tag, flags=re.I)
+                    tag = re.sub(r"\s+crossorigin(?=\s|>|/>|=)(?:=(\"[^\"]*\"|'[^']*'))?", "", tag, flags=re.I)
+                    return tag
+                new = re.sub(r"<(?:script|link|img|video|audio|source)\b[^>]*>", _strip_tag_attrs, new, flags=re.I)
                 new = re.sub(r"<base\b[^>]*>", "", new, flags=re.I)
                 new = re.sub(r"<link\b[^>]*rel=[\"'](?:canonical|preconnect|dns-prefetch)[\"'][^>]*>", "", new, flags=re.I)
                 if held:
@@ -1328,7 +1333,7 @@ class Cloner:
     ASSET_TIMEOUT = 45          # seconds per asset referenced by an already-saved page
     ASSET_WORKERS = 8           # parallel direct downloads for missing assets (avoid bandwidth saturation timeouts)
     # Global time budget for a full clone (seconds)
-    MAX_RUN_SECONDS = int(os.environ.get("CLONER_MAX_RUN_SECONDS") or 12 * 60)
+    MAX_RUN_SECONDS = int(os.environ.get("CLONER_MAX_RUN_SECONDS") or 25 * 60)
     # deep_scan: time budget, and consecutive timeouts after which a host stops being asked for guessed URLs
     DEEP_SCAN_SECONDS = 4 * 60
     DEEP_SCAN_MAX_HANGS = 16

@@ -301,7 +301,8 @@ def start_clone():
                 cwd=str(BASE_DIR),
             )
             _active_procs[job_id] = proc
-            rc = proc.wait(timeout=10 * 60)
+            proc_timeout = 14 * 60 if ONLINE else 28 * 60
+            rc = proc.wait(timeout=proc_timeout)
             cur = jobs.get(job_id) or {}
             if cur.get("status") in ("queued", "running"):
                 msg = f"Processus interrompu (code {rc}, mémoire serveur probablement insuffisante)."
@@ -312,7 +313,7 @@ def start_clone():
                     proc.kill()
                 except Exception:
                     pass
-            jobs.update(job_id, status="failed", error="Délai maximum de clonage dépassé (10 min).")
+            jobs.update(job_id, status="failed", error="Délai maximum de clonage dépassé.")
         except Exception as e:
             jobs.update(job_id, status="failed", error=str(e))
         finally:
@@ -410,17 +411,22 @@ def _send_resolved(dest_dir, raw_path):
                     'background:rgba(9,10,15,0.88);backdrop-filter:blur(10px);border:1px solid rgba(99,102,241,0.5);'
                     'padding:8px 16px;border-radius:24px;font-family:sans-serif;font-size:12px;box-shadow:0 6px 20px rgba(0,0,0,0.6);">'
                     '<a href="/__sc/" style="color:#818cf8;text-decoration:none;font-weight:700;display:flex;align-items:center;gap:6px;">'
-                    '⚡ SiteCloner &bull; <span style="color:#f8fafc;font-weight:500;">&larr; Tableau de bord</span></a></div>'
+                    '⚡ SiteCloner &bull; <span style="color:#f8fafc;font-weight:500;">&larr; Cloneur</span></a></div>'
                 )
                 content = content.replace("</body>", f"{badge}</body>", 1)
                 resp = Response(content, mimetype="text/html")
                 resp.headers["Cross-Origin-Resource-Policy"] = "cross-origin"
+                resp.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+                resp.headers["Cross-Origin-Embedder-Policy"] = "require-corp"
                 return resp
         except Exception:
             pass
     max_age = 0 if "text/html" in ctype else 31536000
     resp = send_file(str(f), mimetype=ctype.split(";")[0], conditional=True, max_age=max_age)
     resp.headers["Cross-Origin-Resource-Policy"] = "cross-origin"
+    if "text/html" in ctype or "javascript" in ctype:
+        resp.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+        resp.headers["Cross-Origin-Embedder-Policy"] = "require-corp"
     return resp
 
 @app.route("/preview/<site_id>/", defaults={"filename": ""})
