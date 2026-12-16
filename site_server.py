@@ -23,15 +23,17 @@ from pathlib import Path
 _cache = {}
 _lock = threading.Lock()
 _dead_misses = set()
-_heal_session = None
+_inflight_misses = {}
+_heal_tls = threading.local()
 
 
 def _get_heal_session():
-    global _heal_session
-    if _heal_session is None:
+    sess = getattr(_heal_tls, "session", None)
+    if sess is None:
         from curl_cffi import requests as _creq
-        _heal_session = _creq.Session(impersonate="chrome124")
-    return _heal_session
+        sess = _creq.Session(impersonate="chrome124")
+        _heal_tls.session = sess
+    return sess
 
 
 def _safe_seg(seg: str) -> str:
@@ -53,9 +55,27 @@ def _auto_heal_miss(root: Path, raw_path: str):
     if not ext or ext in (".html", ".htm", ".map") or unq_path.startswith("/__"):
         return None
     miss_key = (str(root), raw_path)
+    ev = None
     with _lock:
         if miss_key in _dead_misses:
             return None
+        ev = _inflight_misses.get(miss_key)
+        if ev is None:
+            ev = threading.Event()
+            _inflight_misses[miss_key] = ev
+            owner = True
+        else:
+            owner = False
+    if not owner:
+        ev.wait(timeout=185)
+        data, _, _, _ = _load(root)
+        mk = unq_path + (("?" + urllib.parse.unquote(parsed.query)) if parsed.query else "")
+        e = data.get(mk)
+        if e and "f" in e:
+            f = _safe(root, e["f"])
+            if f:
+                return ("file", f, e.get("t") or "application/octet-stream")
+        return None
     try:
         rep = (root / "_clone-report.txt").read_text(encoding="utf-8", errors="ignore")[:4000]
     except OSError:
@@ -84,68 +104,78 @@ def _auto_heal_miss(root: Path, raw_path: str):
 
     sess = _get_heal_session()
     max_bytes = int(os.environ.get("SC_AUTO_HEAL_MAX_MB") or 600) * 1024 * 1024
-    for target_url in cands:
-        try:
-            r = sess.get(target_url, timeout=(15, 180), stream=True, headers={"Referer": f"{origin_root}/"})
-        except Exception:
-            continue
-        try:
-            if r.status_code != 200:
+    permanent_miss = False
+    try:
+        for target_url in cands:
+            try:
+                r = sess.get(target_url, timeout=(15, 180), stream=True, headers={"Referer": f"{origin_root}/"})
+            except Exception:
                 continue
-            ct = (r.headers.get("content-type") or "").split(";")[0].strip().lower()
-            if ext == ".wasm":
-                ct = "application/wasm"
-            elif not ct or ct in ("text/html", "text/plain"):
-                ct = mimetypes.guess_type(unq_path)[0] or "application/octet-stream"
-            segs = [_safe_seg(s) for s in unq_path.split("/") if s not in ("", ".", "..")]
-            if not segs:
-                continue
-            if parsed.query:
-                b_name, b_ext = os.path.splitext(segs[-1])
-                segs[-1] = f"{b_name}__{hashlib.md5(parsed.query.encode()).hexdigest()[:8]}{b_ext}"
-            rel = "/".join(segs)
-            dest_file = root / rel
-            map_key = unq_path + (("?" + urllib.parse.unquote(parsed.query)) if parsed.query else "")
-            dest_file.parent.mkdir(parents=True, exist_ok=True)
-            tmp_file = dest_file.with_suffix(dest_file.suffix + ".part")
-            written = 0
-            is_html_err = False
-            with open(tmp_file, "wb") as fh:
-                for chunk in r.iter_content(chunk_size=262144):
-                    if not chunk:
-                        continue
-                    if written == 0 and "html" in (r.headers.get("content-type") or "").lower():
-                        if chunk.lstrip()[:64].lower().startswith((b"<!doctype", b"<html", b"<head", b"<body")):
+            try:
+                if r.status_code in (404, 410):
+                    permanent_miss = True
+                    continue
+                if r.status_code != 200:
+                    continue
+                ct = (r.headers.get("content-type") or "").split(";")[0].strip().lower()
+                if ext == ".wasm":
+                    ct = "application/wasm"
+                elif not ct or ct in ("text/html", "text/plain"):
+                    ct = mimetypes.guess_type(unq_path)[0] or "application/octet-stream"
+                segs = [_safe_seg(s) for s in unq_path.split("/") if s not in ("", ".", "..")]
+                if not segs:
+                    continue
+                if parsed.query:
+                    b_name, b_ext = os.path.splitext(segs[-1])
+                    segs[-1] = f"{b_name}__{hashlib.md5(parsed.query.encode()).hexdigest()[:8]}{b_ext}"
+                rel = "/".join(segs)
+                dest_file = root / rel
+                map_key = unq_path + (("?" + urllib.parse.unquote(parsed.query)) if parsed.query else "")
+                dest_file.parent.mkdir(parents=True, exist_ok=True)
+                tmp_file = dest_file.with_suffix(dest_file.suffix + ".part")
+                written = 0
+                is_html_err = False
+                with open(tmp_file, "wb") as fh:
+                    for chunk in r.iter_content(chunk_size=262144):
+                        if not chunk:
+                            continue
+                        if written == 0 and "html" in (r.headers.get("content-type") or "").lower():
+                            if chunk.lstrip()[:64].lower().startswith((b"<!doctype", b"<html", b"<head", b"<body")):
+                                is_html_err = True
+                                break
+                        written += len(chunk)
+                        if written > max_bytes:
                             is_html_err = True
                             break
-                    written += len(chunk)
-                    if written > max_bytes:
-                        is_html_err = True
-                        break
-                    fh.write(chunk)
-            if is_html_err or written == 0:
-                tmp_file.unlink(missing_ok=True)
-                continue
-            with _lock:
-                os.replace(tmp_file, dest_file)
-                mp = root / "_map.json"
-                mdata = json.loads(mp.read_text(encoding="utf-8")) if mp.exists() else {}
-                mdata[map_key] = {"f": rel, "t": ct}
-                tmp = mp.with_suffix(".tmp")
-                tmp.write_text(json.dumps(mdata, ensure_ascii=False), encoding="utf-8")
-                os.replace(tmp, mp)
-                _cache.pop(str(root), None)
-            return ("file", dest_file, ct)
-        except Exception:
-            continue
-        finally:
-            try:
-                r.close()
+                        fh.write(chunk)
+                if is_html_err or written == 0:
+                    tmp_file.unlink(missing_ok=True)
+                    if is_html_err:
+                        permanent_miss = True
+                    continue
+                with _lock:
+                    os.replace(tmp_file, dest_file)
+                    mp = root / "_map.json"
+                    mdata = json.loads(mp.read_text(encoding="utf-8")) if mp.exists() else {}
+                    mdata[map_key] = {"f": rel, "t": ct}
+                    tmp = mp.with_suffix(".tmp")
+                    tmp.write_text(json.dumps(mdata, ensure_ascii=False), encoding="utf-8")
+                    os.replace(tmp, mp)
+                    _cache.pop(str(root), None)
+                return ("file", dest_file, ct)
             except Exception:
-                pass
-
-    with _lock:
-        _dead_misses.add(miss_key)
+                continue
+            finally:
+                try:
+                    r.close()
+                except Exception:
+                    pass
+    finally:
+        with _lock:
+            if permanent_miss:
+                _dead_misses.add(miss_key)
+            _inflight_misses.pop(miss_key, None)
+        ev.set()
     return None
 
 

@@ -1105,7 +1105,7 @@ class Cloner:
                                 cands_rel.append("/" + clean_raw)
                             # Try learned directory prefixes and explicit HTML/JS asset folders (e.g. `${e}lisa.glb`)
                             if r_ext not in (".js", ".mjs", ".css", ".html"):
-                                for pref in sorted(ext_prefixes.get(r_ext, ()) | (explicit_dirs if m.group(0).startswith("}") or "/" not in clean_raw else set())):
+                                for pref in sorted(ext_prefixes.get(r_ext, set()) | (explicit_dirs if m.group(0).startswith("}") or "/" not in clean_raw else set())):
                                     cands_rel.append(pref + clean_raw)
                             # Skip all candidates if any variant is already captured
                             if any((root + c if c.startswith("/") else c) in self.captured for c in cands_rel):
