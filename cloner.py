@@ -30,8 +30,18 @@ from pathlib import Path
 from curl_cffi import requests
 from rea_engine import analyze_site_rea, collect_cdp_page_runtime
 
+# Kept in lockstep with curl_cffi's impersonate="chrome124" profile below (see CloneSession.__init__) -
+# a crawl where the browser claims one Chrome version/OS and the raw asset fetcher claims another is a
+# textbook bot-detection signal (same IP, two different browser identities within one session).
+CHROME_VERSION = "124"
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
-      "Chrome/128.0.0.0 Safari/537.36")
+      f"Chrome/{CHROME_VERSION}.0.0.0 Safari/537.36")
+SEC_CH_UA = f'"Chromium";v="{CHROME_VERSION}", "Not-A.Brand";v="99", "Google Chrome";v="{CHROME_VERSION}"'
+SEC_CH_UA_HEADERS = {
+    "Sec-Ch-Ua": SEC_CH_UA,
+    "Sec-Ch-Ua-Mobile": "?0",
+    "Sec-Ch-Ua-Platform": '"Windows"',
+}
 
 BLOCKED = re.compile(
     r"googletagmanager|google-analytics|googleadservices|doubleclick|googlesyndication|"
@@ -71,6 +81,27 @@ SCROLL_JS = """async () => {
 CSP = ("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src * data: blob: 'unsafe-inline' 'unsafe-eval'; "
        "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' data: blob:; "
        "connect-src 'self' data: blob:\">")
+
+CHALLENGE_MARKERS = re.compile(
+    r"Just a moment\.\.\.|cf-chl-opt|cf_chl_opt|challenges\.cloudflare\.com|"
+    r"Attention Required! \| Cloudflare|Checking your browser|cf-mitigated|__cf_chl_|"
+    r"/_Incapsula_Resource|DataDome|px-captcha|perimeterx",
+    re.I)
+
+
+def is_challenge_response(r) -> bool:
+    """True if a response looks like a bot-manager challenge page (Cloudflare, Incapsula,
+    DataDome, PerimeterX...) rather than a genuine 403/404 for that specific resource -
+    those can't be fixed by retrying the same guessed URL again."""
+    if r.status_code not in (403, 429, 503):
+        return False
+    if r.headers.get("cf-mitigated") or r.headers.get("x-datadome"):
+        return True
+    ctype = r.headers.get("content-type", "")
+    if "text/html" in ctype and r.content and CHALLENGE_MARKERS.search(r.content[:4000].decode("utf-8", "ignore")):
+        return True
+    return False
+
 
 SHIM = """<script>(function(){var M=%(ext)s,O=%(orig)s;
 var B=/googletagmanager|google-analytics|googleadservices|doubleclick|facebook\\.net|hotjar|clarity\\.ms|sentry\\.io|mixpanel/i;
@@ -228,6 +259,11 @@ def launch(pw, extra):
         "--enable-gpu-rasterization",
         "--enable-unsafe-swiftshader",
         "--disable-blink-features=AutomationControlled",
+        # Without this, Chromium's "old" headless mode literally announces itself as
+        # "HeadlessChrome" in the Sec-Ch-Ua / navigator.userAgentData client hints -
+        # one of the most well-known bot-detection signals there is. New headless mode
+        # (default since Chrome 109) is indistinguishable from a real headed browser here.
+        "--headless=new",
     ]
     if os.environ.get("IS_CONTAINERIZED") or os.environ.get("RAILWAY_ENVIRONMENT") or os.environ.get("RENDER"):
         args.extend([
@@ -333,12 +369,16 @@ class Cloner:
         self.fresh = set()
         self._lock = threading.Lock()
         self._hangs, self._hang_lock = {}, threading.Lock()  # host -> consecutive timeouts (see _guess_get)
+        self._challenged_hosts = set()  # hosts seen answering with a bot-manager challenge page (logged once)
         self._deep_scanned = set()   # files already searched for hidden asset URLs (never re-scan a file)
         self._deep_tried = set()     # guessed URLs already requested (never ask for the same guess twice)
         self._spa_routes = set()     # internal routes discovered inside JSON/JS configs (e.g. "/assemble")
         self.total_bytes = 0
         self.session = requests.Session(impersonate="chrome124")
-        self.session.headers.update({"Referer": self.start_url})
+        # impersonate="chrome124" keeps curl_cffi's chrome124 TLS/JA3 fingerprint, but its default
+        # header profile claims macOS - override just the header strings to match the real Windows
+        # Chromium Playwright launches above, so the whole crawl presents one consistent identity.
+        self.session.headers.update({"Referer": self.start_url, "User-Agent": UA, **SEC_CH_UA_HEADERS})
 
     # ---------- path / key helpers ----------
     def is_origin(self, netloc):
@@ -649,8 +689,19 @@ class Cloner:
             with self._hang_lock:
                 self._hangs[host] = self._hangs.get(host, 0) + 1
             return None
+        if is_challenge_response(r):
+            # A WAF/bot-manager challenge (Cloudflare "Just a moment...", etc.) answers fast with a
+            # 403/503 page instead of hanging - the timeout-based circuit breaker above would never
+            # trip on it. Count it the same way: this host is actively blocking guessed requests, so
+            # stop wasting time asking it hundreds more times in a row.
+            with self._hang_lock:
+                self._hangs[host] = self._hangs.get(host, 0) + 1
+            if host not in self._challenged_hosts:
+                self._challenged_hosts.add(host)
+                self.errors.append(f"[défi anti-bot] {host} bloque les requêtes directes (ex: {url})")
+            return None
         with self._hang_lock:
-            self._hangs[host] = 0  # the host answers: only consecutive hangs count
+            self._hangs[host] = 0  # the host answers normally: only consecutive hangs/challenges count
         return r
 
     def deep_scan(self):
